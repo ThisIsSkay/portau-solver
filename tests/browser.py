@@ -1,4 +1,5 @@
 """Offline UI regressions. CHROMIUM_PATH may identify a local Chromium binary."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -94,6 +95,27 @@ class BrowserTests(unittest.TestCase):
         self.js("""()=>{let el=document.querySelector('#cp');el.value=1;el.dispatchEvent(new Event('change'))}""")
         self.click('#undo')
         self.assertEqual(self.state(),before)
+
+    def test_remove_fresh_duplicate(self):
+        self.fixture(b=[0,0]+[1]*11,h=[[0,0,2,3],[1,1,1,1]],fr=[[0],[]])
+        self.click('#h0 .fresh')
+        self.assertEqual(self.state()['fr'][0],[])
+        self.option('Trade your A')
+
+    def test_idle_edits(self):
+        self.fixture()
+        self.click('#h0 button')
+        self.click('#h0 button')
+        self.assertEqual(self.js('PortauLog.entries().length'),0)
+        self.page.wait_for_function("PortauLog.entries().length===1",timeout=2200)
+        self.assertEqual(self.log()[0]['you'],'A* A*')
+
+    def test_scanned_play_breaks_pass_sequence(self):
+        self.fixture(b=[1,0,0]+[1]*10)
+        self.option('End turn')
+        self.assertEqual(self.state()['ps'],1)
+        self.scan_state([1,1,0]+[1]*10,[[{'r':0,'j':0}],[{'r':1,'j':0}]])
+        self.assertEqual(self.state()['ps'],0)
 
     def test_controls_and_actions(self):
         self.fixture(b=[0,0]+[1]*11)
@@ -210,6 +232,20 @@ class BrowserTests(unittest.TestCase):
         self.scan_state(b,both)
         self.assertTrue(any('deck holds' in s for s in self.log()[-1]['problems']))
 
+    def test_capture_and_vanishing_cards(self):
+        both=[[{'r':rank,'j':i} for i,rank in enumerate(ranks)] for ranks in [[0,1,2,3],[4,5,6,7]]]
+        b=[1]*4+[0]*8+[2]
+        self.scan_state(b,both)
+        b[12]=1
+        self.scan_state(b,both)
+        self.assertTrue(any('neither hand' in x for x in self.log()[-1]['problems']))
+        match=self.log()[-1]['match']
+        b[:3]=[0,0,0]
+        self.scan_state(b,both)
+        e=self.log()[-1]
+        self.assertEqual(e['match'],match)
+        self.assertEqual(sum('never leaves' in x for x in e['problems']),3)
+
     def test_correct_unknown(self):
         b=[1]+[0]*12
         both=[[{'r':None,'j':0},{'r':None,'j':1}],[{'r':None,'j':0}]]
@@ -268,9 +304,21 @@ class BrowserTests(unittest.TestCase):
         self.click('#scCards .sccard:has-text("You")')
         self.click('#scPick [data-r="8"]')
         self.assertEqual(self.js('JSON.parse(localStorage.portau_glyphs_v2)[0].r'),8)
+        image=base64.b64decode(self.js("table.toDataURL().split(',')[1]"))
         self.page.reload()
-        self.assertIn('1 learned',self.js("""() => {const count=JSON.parse(localStorage.portau_glyphs_v2).length;
-          return count+' learned'}"""))
+        self.page.locator('#scFile').set_input_files({'name':'repeat.png','mimeType':'image/png','buffer':image})
+        self.page.wait_for_function("document.querySelector('#scCount').textContent.includes('1 learned')")
+        self.assertEqual(self.state()['h'][0],[8])
+
+    def test_reject_non_table_upload(self):
+        before=self.state()
+        self.js("""async () => {const canvas=document.createElement('canvas');canvas.width=1;canvas.height=1;
+            const blob=await new Promise(done=>canvas.toBlob(done));
+            const dt=new DataTransfer();dt.items.add(new File([blob],'blank.png',{type:'image/png'}));
+            document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}))}""")
+        self.page.wait_for_function("document.querySelector('#scMsg').textContent.includes('Could not find')")
+        self.assertEqual(self.state(),before)
+        self.assertEqual(self.log(),[])
 
     def test_scan_controls(self):
         self.canvas()

@@ -168,12 +168,13 @@ function doOption0(x){const p=S.turn;
 function addCard(p,r){if(S.h[p].length>=4||seen()[r]>=limit(r))return;push();S.h[p].push(r);S.h[p].sort((a,b)=>a-b);
   if(S.owed[p]>0)S.owed[p]--;
   if(S.pf===p&&S.pfN>0){S.fr[p].push(r);S.pfN--}logMeta={handEdit:true};render()}
-function removeCard(p,i){push();const r=S.h[p][i];S.h[p].splice(i,1);
-  const left=S.h[p].filter(x=>x===r).length,fr=S.fr[p];while(fr.filter(x=>x===r).length>left)fr.splice(fr.indexOf(r),1);logMeta={handEdit:true};render()}
+function removeCard(p,i,fresh){push();const [r]=S.h[p].splice(i,1);
+  if(fresh)S.fr[p].splice(S.fr[p].indexOf(r),1);
+  logMeta={handEdit:true};render()}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||t.disabled)return;const d=t.dataset;
   if(d.slot!==undefined){push();S.b[+d.slot]=(S.b[+d.slot]+1)%3;render()}
   else if(d.add!==undefined)addCard(+d.add,+d.r);
-  else if(d.i!==undefined)removeCard(+d.p,+d.i);
+  else if(d.i!==undefined)removeCard(+d.p,+d.i,t.classList.contains('fresh'));
   else if(d.opt!==undefined)doOption(+d.opt);
   else if(d.dc!==undefined){push();S.disc[+d.dc]=Math.max(0,S.disc[+d.dc]-1);render()}
   else if(d.adddc!==undefined){const r=+d.adddc;if(seen()[r]<limit(r)){push();S.disc[r]++;render()}}});
@@ -203,6 +204,9 @@ $('hm').onchange=e=>{push();S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
+  const observedPlay=r.board.some((v,i)=>v!==0&&(S.b[i]===0||S.b[i]===2&&v===1));
+  const clearedBoard=S.b.some(Boolean)&&r.board.every(v=>v===0);
+  if(observedPlay||clearedBoard){S.ps=0;resetTurn()}
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   S.unknownTurn=r.turn!==0&&r.turn!==1;
   if(!S.unknownTurn&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
