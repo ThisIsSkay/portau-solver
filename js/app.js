@@ -7,7 +7,7 @@ const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn
   fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),ob:'win',ac:0,rc:0,cr:4,cj:4};
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
-let S=null,hist=[],lastRes=[],token=0;
+let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
 try{const x=JSON.parse(localStorage.getItem(KEY));if(valid(x)){S={...DEF,...x};
   if(!Array.isArray(S.tl))S.tl=[null,null];                       // older saves kept one number
   if(!Array.isArray(S.fr)||S.fr.length!==2||!S.fr.every(okHand))S.fr=[[],[]];
@@ -50,6 +50,7 @@ function pickers(id,attrs,off){const el=$(id);
   if(el.children.length!==14)el.innerHTML=R.map((r,i)=>`<button ${attrs(i)}>${i===13?'JKR':r}</button>`).join('');
   [...el.children].forEach((b,i)=>{b.disabled=off(i)})}
 function render(){save();
+  if(window.PortauLog)PortauLog.state(S,logSrc||'manual',logMeta);logSrc=null;logMeta=null;
   const me=S.turn===0;
   $('tMe').setAttribute('aria-pressed',me);$('tHouse').setAttribute('aria-pressed',!me);
   $('s0').value=S.sc[0];$('s1').value=S.sc[1];$('tc').value=S.tc;$('dp').value=S.dp;$('hm').value=S.hm;$('cp').value=S.cap;$('dn').value=S.dn==null?'':S.dn;
@@ -128,6 +129,7 @@ function analyse(){
     `${me?'No play. Best option':'House has no play. Its best option'}: <b>${optText(r,me)}</b>`;
   const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}`:''}.`:what(r)+'.';
   $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}</div>`;
+  if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
   drawRail(r.type==='play'?r.m:null)}}
 function playMove(m){const p=S.turn,k=S.h[p].indexOf(m.c);if(k<0)return;push();
@@ -143,7 +145,10 @@ function doTrade(x){const p=S.turn;if(S.sc[p]<Math.max(1,S.tc)||(S.tl[p]!=null&&
   if(!S.rc)S.disc[c]++;else if(S.dn!=null)S.dn++;
   if(S.dn!=null&&S.dn>0)S.dn--;
   if(S.pf!==p){S.pf=p;S.pfN=0}S.pfN++;render()}
-function doOption(i){const x=lastRes[i];if(!x)return;const p=S.turn;
+function doOption(i){const x=lastRes[i];if(!x)return;
+  logSrc='did';logMeta={action:`${S.turn?'House':'You'}: ${optText(x,S.turn===0)} (option ${i+1} of ${lastRes.length})`};
+  try{doOption0(x)}finally{logSrc=null;logMeta=null}}
+function doOption0(x){const p=S.turn;
   if(x.type==='play')return playMove(x.m);
   if(x.type==='trade')return doTrade(x);
   push();
@@ -165,8 +170,8 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||
   else if(d.adddc!==undefined){const r=+d.adddc;if(seen()[r]<limit(r)){push();S.disc[r]++;render()}}});
 $('tMe').onclick=()=>{if(S.turn!==0){S.turn=0;resetTurn();render()}};
 $('tHouse').onclick=()=>{if(S.turn!==1){S.turn=1;resetTurn();render()}};
-$('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());render()}};
-$('reset').onclick=()=>{push();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
+$('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
+$('reset').onclick=()=>{push();if(window.PortauLog)PortauLog.newMatch();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
@@ -186,12 +191,12 @@ $('dp').onchange=e=>{S.dp=+e.target.value;render()};
 $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
-window.PortauApp={apply(r){push();const old=S.h.map(h=>h.slice());
+window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
   for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
     if(S.pf===p&&S.pfN>0){const o=counts(old[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
     S.fr[p]=fr}
   render()}};
-render();
+logSrc='load';render();
 }

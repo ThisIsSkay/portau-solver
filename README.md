@@ -41,6 +41,10 @@ Any window size or shape works: the page finds the row of 13 slots wherever it i
 
 Scores are not read yet; enter them by hand. They matter: they decide whether you can trade and how safe a lead is.
 
+## Match log
+
+Every change of the game is recorded in your browser: each scan, each "Did this", and your own edits, with the advice shown at that moment. Each card is marked by how it got there: plain = read with confidence, `~` = read but not sure, `?` = not recognised (left out of the advice), `*` = entered or corrected by hand. Each entry is checked against the one before: a board card that vanishes or changes, a card played that was in neither hand, more copies of a card than the deck holds, or several cards appearing at once (missed steps) marks it **needs review**, and a scan that needs review keeps a small picture of the screen. Correcting a `?` later fills it in on the earlier entries too. Add a note to any entry to say what really happened. **Download log** saves everything (entries, legend, settings, pictures) as one JSON file to send in when a match needs checking. A cleared board, three or more board cards gone at once, or New game starts a new match in the log.
+
 ## Develop
 No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` checks the engine against an independent brute-force solver (plays, single trades, ending the turn, Trade All) and the trading rules. `node tests/calibrate.js` re-measures the win-chance table.
 
