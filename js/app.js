@@ -4,7 +4,7 @@ const KEY='portau_state_v1',BUDGET=2500;   // ms for deeper look-ahead after the
 // fr: cards drawn this turn by trading (per player; can be played, not traded). pf/pfN: the next pfN cards added to
 // hand pf are such cards. tl: single trades left this match per player (null = no limit). disc: discarded cards.
 const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn:0,tc:1,dp:4,hm:'best',cap:0,dn:null,ps:0,
-  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),ob:'win',ac:0,rc:0,cr:4,cj:4};
+  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),owed:[0,0],ob:'win',az:1,ac:0,rc:0,cr:4,cj:4};
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
 let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
@@ -27,7 +27,7 @@ const over=()=>S.b.every(x=>x)||S.ps>=2;
 const comp=()=>({copies:S.cr,jokers:S.cj});
 const limit=r=>r===13?S.cj:S.cr;
 const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?0:0.5,
-  tc:S.tc,recycle:!!S.rc,allCost:S.ac,tradeDepth:2});
+  tc:S.tc,recycle:!!S.rc,allCost:S.ac,allowAllAtZero:!!S.az,tradeDepth:2});
 // Cards seen: board, both hands, and discards that left the game.
 function seen(){const c=counts([...S.h[0],...S.h[1]]);S.b.forEach((x,i)=>{if(x===1)c[i]++;if(x===2)c[13]++});
   if(!S.rc)for(let i=0;i<14;i++)c[i]+=S.disc[i];return c}
@@ -39,7 +39,9 @@ function baseState(view){// engine's player 0 is always the side to move
   let st={b:S.b.slice(),h:[h0,h1],sc:S.sc.slice(),pd:[0,0],dk:deckFrom(S.b,h0,h1,comp(),S.rc?null:S.disc),
     dn:S.dn==null?Infinity:S.dn,passes:S.ps>=1?1:0,el:eligible(view),tl};
   if(view===1)st={...st,h:[h1,h0],sc:[S.sc[1],S.sc[0]],tl:[tl[1],tl[0]]};
-  if(sum(st.h[1])<4&&st.dn>0&&sum(st.dk)>0)st.pd[1]=1;   // opponent's new card not entered yet: average it
+  const owed=Math.min(S.owed[1-view],4-sum(st.h[1]),sum(st.dk));
+  if(owed){st.pd[1]=owed;st.dn+=owed}
+  else if(sum(st.h[1])<4&&st.dn>0&&sum(st.dk)>0)st.pd[1]=1;   // opponent's new card not entered yet: average it
   return st}
 function drawRail(best){
   $('rail').innerHTML=S.b.map((x,i)=>{const p=x?0:slotPts(S.b,i),isB=best&&best.s===i,tag=x===1?'card':x===2?'Joker':'';
@@ -65,7 +67,7 @@ function render(){save();
   const me=S.turn===0;
   $('tMe').setAttribute('aria-pressed',!S.unknownTurn&&me);$('tHouse').setAttribute('aria-pressed',!S.unknownTurn&&!me);
   $('s0').value=S.sc[0];$('s1').value=S.sc[1];$('tc').value=S.tc;$('dp').value=S.dp;$('hm').value=S.hm;$('cp').value=S.cap;$('dn').value=S.dn==null?'':S.dn;
-  $('ob').value=S.ob;$('ac').value=S.ac;$('rc').value=S.rc;$('cr').value=S.cr;$('cj').value=S.cj;
+  $('ob').value=S.ob;$('ac').value=S.ac;$('az').value=S.az;$('rc').value=S.rc;$('cr').value=S.cr;$('cj').value=S.cj;
   $('tl0').value=S.tl[0]==null?'':S.tl[0];$('tl1').value=S.tl[1]==null?'':S.tl[1];
   const sn=seen();
   for(const p of [0,1]){const hand=S.h[p],fr=S.fr[p].slice();
@@ -98,7 +100,8 @@ function analyse(){
   searchWorker=new Worker(workerURL);
   searchWorker.onmessage=({data})=>{
     if(my!==token)return;
-    show(data.res,data.used,data.done);
+    if(data.used)show(data.res,data.used,data.done);
+    else{$('verdict').textContent='Analysis timed out. Check both hands and try a shorter look-ahead.';$('verdict').classList.remove('busy')}
     if(data.done){searchWorker.terminate();searchWorker=null}
   };
   searchWorker.postMessage({st,opt,depths:[1,2,4,6].filter(d=>d<=S.dp),budget:BUDGET});
@@ -131,10 +134,16 @@ function analyse(){
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
   drawRail(r.type==='play'?r.m:null)}}
+// The displayed deck count already excludes draws waiting to be entered in a hand.
+function recordDraws(p,count){
+  const unseen=sum(deckFrom(S.b,counts(S.h[0]),counts(S.h[1]),comp(),S.rc?null:S.disc))-sum(S.owed);
+  const n=Math.min(count,Math.max(0,unseen),S.dn??Infinity);
+  S.owed[p]+=n;if(S.dn!=null)S.dn-=n;
+}
 function playMove(m){const p=S.turn,k=S.h[p].indexOf(m.c);if(k<0)return;push();
   S.h[p].splice(k,1);
   if(m.cap){S.h[p].push(13);S.b[m.s]=1;S.sc[p]+=S.cap}
-  else{S.b[m.s]=m.c===13?2:1;S.sc[p]+=m.pts;if(S.dn!=null&&S.dn>0)S.dn--}
+  else{S.b[m.s]=m.c===13?2:1;S.sc[p]+=m.pts;recordDraws(p,1)}
   S.h[p].sort((a,b)=>a-b);S.ps=0;resetTurn();S.turn=1-p;render()}
 function doTrade(x){const p=S.turn;if(S.sc[p]<Math.max(1,S.tc)||(S.tl[p]!=null&&S.tl[p]<=0))return;
   const el=eligible(p);let c=x.c;
@@ -142,7 +151,7 @@ function doTrade(x){const p=S.turn;if(S.sc[p]<Math.max(1,S.tc)||(S.tl[p]!=null&&
   if(!(el[c]>0))return;push();
   S.h[p].splice(S.h[p].indexOf(c),1);S.sc[p]-=S.tc;if(S.tl[p]!=null)S.tl[p]=Math.max(0,S.tl[p]-1);
   if(!S.rc)S.disc[c]++;else if(S.dn!=null)S.dn++;
-  if(S.dn!=null&&S.dn>0)S.dn--;
+  recordDraws(p,1);
   if(S.pf!==p){S.pf=p;S.pfN=0}S.pfN++;render()}
 function doOption(i){const x=lastRes[i];if(!x)return;
   logSrc='did';logMeta={action:`${S.turn?'House':'You'}: ${optText(x,S.turn===0)} (option ${i+1} of ${lastRes.length})`};
@@ -154,9 +163,10 @@ function doOption0(x){const p=S.turn;
   if(x.type==='end'){S.ps++;resetTurn();S.turn=1-p}
   else if(x.type==='all'){const n=S.h[p].length;S.sc[p]=Math.max(0,S.sc[p]-S.ac);
     if(!S.rc)for(const r of S.h[p])S.disc[r]++;S.h[p]=[];
-    if(S.dn!=null)S.dn=Math.max(0,S.dn+(S.rc?n:0)-4);S.ps=0;resetTurn();S.turn=1-p}
+    S.owed[p]=0;if(S.rc&&S.dn!=null)S.dn+=n;recordDraws(p,4);S.ps=0;resetTurn();S.turn=1-p}
   render()}
 function addCard(p,r){if(S.h[p].length>=4||seen()[r]>=limit(r))return;push();S.h[p].push(r);S.h[p].sort((a,b)=>a-b);
+  if(S.owed[p]>0)S.owed[p]--;
   if(S.pf===p&&S.pfN>0){S.fr[p].push(r);S.pfN--}logMeta={handEdit:true};render()}
 function removeCard(p,i){push();const r=S.h[p][i];S.h[p].splice(i,1);
   const left=S.h[p].filter(x=>x===r).length,fr=S.fr[p];while(fr.filter(x=>x===r).length>left)fr.splice(fr.indexOf(r),1);logMeta={handEdit:true};render()}
@@ -171,31 +181,33 @@ function selectTurn(p){if(p!==S.turn||S.unknownTurn){push();if(p!==S.turn)resetT
 $('tMe').onclick=()=>selectTurn(0);
 $('tHouse').onclick=()=>selectTurn(1);
 $('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
-$('reset').onclick=()=>{push();logSrc='new-game';S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
-  tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
+$('reset').onclick=()=>{push();logSrc='new-game';S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],owed:[0,0],
+  tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,az:S.az,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
 $('s0').onchange=e=>{push();S.sc[0]=num(e.target.value,0);render()};
 $('s1').onchange=e=>{push();S.sc[1]=num(e.target.value,0);render()};
-$('tl0').onchange=e=>{S.tl[0]=optNum(e.target.value);render()};
-$('tl1').onchange=e=>{S.tl[1]=optNum(e.target.value);render()};
-$('dn').onchange=e=>{S.dn=e.target.value===''?null:num(e.target.value,0,99);render()};
-$('tc').onchange=e=>{S.tc=+e.target.value;render()};
-$('ac').onchange=e=>{S.ac=+e.target.value;render()};
-$('rc').onchange=e=>{S.rc=+e.target.value;render()};
-$('cr').onchange=e=>{S.cr=num(e.target.value,1,9);render()};
-$('cj').onchange=e=>{S.cj=num(e.target.value,0,20);render()};
-$('cp').onchange=e=>{S.cap=+e.target.value;render()};
-$('ob').onchange=e=>{S.ob=e.target.value;render()};
-$('dp').onchange=e=>{S.dp=+e.target.value;render()};
-$('hm').onchange=e=>{S.hm=e.target.value;render()};
+$('tl0').onchange=e=>{push();S.tl[0]=optNum(e.target.value);render()};
+$('tl1').onchange=e=>{push();S.tl[1]=optNum(e.target.value);render()};
+$('dn').onchange=e=>{push();S.dn=e.target.value===''?null:num(e.target.value,0,99);render()};
+$('tc').onchange=e=>{push();S.tc=+e.target.value;render()};
+$('az').onchange=e=>{push();S.az=+e.target.value;render()};
+$('ac').onchange=e=>{push();S.ac=+e.target.value;render()};
+$('rc').onchange=e=>{push();S.rc=+e.target.value;render()};
+$('cr').onchange=e=>{push();S.cr=num(e.target.value,1,9);render()};
+$('cj').onchange=e=>{push();S.cj=num(e.target.value,0,20);render()};
+$('cp').onchange=e=>{push();S.cap=+e.target.value;render()};
+$('ob').onchange=e=>{push();S.ob=e.target.value;render()};
+$('dp').onchange=e=>{push();S.dp=+e.target.value;render()};
+$('hm').onchange=e=>{push();S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   S.unknownTurn=r.turn!==0&&r.turn!==1;
   if(!S.unknownTurn&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
-  for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
+  for(const p of [0,1]){S.owed[p]=Math.max(0,S.owed[p]-Math.max(0,S.h[p].length-old[p].length));
+    const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
     if(S.pf===p&&S.pfN>0){const o=counts(old[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
     S.fr[p]=fr}
   render()}};

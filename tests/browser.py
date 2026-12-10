@@ -74,6 +74,27 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.state()['turn'], 0)
         self.assertNotIn('should play', self.page.locator('#verdict').inner_text())
 
+    def test_last_draw(self):
+        self.fixture(b=[0,0]+[1]*11,dn=1)
+        self.js("""() => {const send=Worker.prototype.postMessage;Worker.prototype.postMessage=function(msg){
+             window.nextSearch=msg.st;return send.call(this,msg)}}""")
+        self.option('A at A')
+        self.page.wait_for_function("window.nextSearch")
+        self.assertEqual(self.state()['dn'],0)
+        self.assertEqual(self.js('nextSearch.pd'),[0,1])
+        self.assertEqual(self.js('nextSearch.dn'),1)
+        self.click('#p0 [data-r="2"]')
+        self.page.wait_for_function("nextSearch.pd[1]===0")
+        self.assertEqual(self.js('nextSearch.dn'),0)
+
+    def test_rule_undo(self):
+        self.fixture()
+        self.click('[data-slot="3"]')
+        before=self.state()
+        self.js("""()=>{let el=document.querySelector('#cp');el.value=1;el.dispatchEvent(new Event('change'))}""")
+        self.click('#undo')
+        self.assertEqual(self.state(),before)
+
     def test_controls_and_actions(self):
         self.fixture(b=[0,0]+[1]*11)
         orig = self.state()
@@ -114,7 +135,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_settings(self):
         self.fixture()
-        selectors = {'tc':'2','ac':'2','rc':'1','cr':'3','cj':'7','cp':'1','hm':'greedy',
+        selectors = {'tc':'2','az':'0','ac':'2','rc':'1','cr':'3','cj':'7','cp':'1','hm':'greedy',
                      'dp':'6','ob':'win0','tl0':'3','tl1':'2','dn':'8'}
         for name, v in selectors.items():
             before=self.state()

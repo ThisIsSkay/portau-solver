@@ -41,7 +41,7 @@ function options(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
     if(key==='td'&&out.td!==undefined&&Math.abs(out.td-v)>1e-9)out.tdMismatch=true;   // dead cards must all be alike
     out[key]=v}
   if(!ms.length){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o);
-    if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0)){let n0=structuredClone(s);n0.sc[0]-=o.allCost||0;
+    if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0)&&(s.sc[0]>0||o.allowAllAtZero!==false)){let n0=structuredClone(s);n0.sc[0]-=o.allCost||0;
       if(o.recycle){for(let t=0;t<14;t++)n0.dk[t]+=s.h[0][t];if(Number.isFinite(n0.dn))n0.dn+=s.h[0].reduce((a,x)=>a+x,0)}
       n0.h[0]=Array(14).fill(0);let layer=[[1,n0]];const k=Math.min(4,tot(n0),n0.dn);
       for(let i=0;i<k;i++){const nx=[];for(const [pr,x] of layer)for(const [q,y] of draws(x,0))nx.push([pr*q,y]);layer=nx}

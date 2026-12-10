@@ -30,7 +30,7 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
   if(ref.tdMismatch)tdBad++;
   const gk=new Set(got.map(x=>x.key)),rk=new Set(Object.keys(ref).filter(k=>k!=='tdMismatch'));
   if(gk.size!==rk.size||[...gk].some(k=>!rk.has(k))){bad++;console.log('  option sets differ',[...gk],[...rk]);continue}
-  const exact=o.obj==='points'&&o.jb===0,tol=exact?1e-9:o.obj==='win'?0.01:0.05;
+  const exact=o.obj==='points'&&o.jb===0,tol=1e-9;
   for(const g of got){const e=Math.abs(g.v-ref[g.key]);n++;kinds[g.type]=(kinds[g.type]||0)+1;
     worst[exact?0:1]=Math.max(worst[exact?0:1],e);if(e>tol){bad++;console.log('  ',it,g.key,g.v,ref[g.key])}}}
  ok(bad===0,`${n} option values match brute force (${Object.entries(kinds).map(([k,v])=>v+' '+k).join(', ')}); largest gap exact ${worst[0].toExponential(1)}, with Joker credit / win leaf ${worst[1].toExponential(1)}`);

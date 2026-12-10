@@ -50,17 +50,32 @@ function discard(st,p,c,opt){const h=[st.h[0].slice(),st.h[1].slice()];h[p][c]--
   if(opt.recycle){dk=dk.slice();dk[c]++;if(Number.isFinite(dn))dn++}
   let el=st.el;if(p===0){el=(el||st.h[0]).slice();el[c]--}
   return {...st,h,sc,tl,dk,dn,el}}
-function canTradeAll(st,p,opt){return deckTot(st)>0&&st.sc[p]>=(opt.allCost||0)}
+function canTradeAll(st,p,opt){return deckTot(st)>0&&st.sc[p]>=(opt.allCost||0)&&(st.sc[p]>0||opt.allowAllAtZero!==false)}
 // ---- values ----
 function Phi(z){const t=1/(1+0.2316419*Math.abs(z)),d=0.3989422804*Math.exp(-z*z/2);
   const q=d*t*(0.31938153+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return z>0?1-q:q}
 function term(st,opt){const D=st.sc[0]-st.sc[1];return opt.obj==='win'?(D>0?1:D<0?0:opt.tie):D}
-function leaf(st,p,opt){let j0=st.h[0][J],j1=st.h[1][J];const tot=deckTot(st);
-  if(tot){const pj=st.dk[J]/tot;j0+=st.pd[0]*pj;j1+=st.pd[1]*pj}   // owed draws that were never resolved
-  const x=st.sc[0]-st.sc[1]+opt.jb*(j0-j1);
-  if(opt.obj!=='win')return x;
-  const E=empties(st.b),z=x+(p===0?1:-1)*CAL.mu[E],s=CAL.sd[E];
-  const lo=Phi((z-0.5)/s),hi=Phi((z+0.5)/s);return lo+opt.tie*(hi-lo)}   // P(final lead >= 1) + tie share
+function leaf(st,p,opt){
+  const lead=st.sc[0]-st.sc[1]+opt.jb*(st.h[0][J]-st.h[1][J]);
+  const E=empties(st.b),tempo=(p===0?1:-1)*CAL.mu[E],spread=CAL.sd[E];
+  function score(x){
+    if(opt.obj!=='win')return x;
+    const lo=Phi((x+tempo-0.5)/spread),hi=Phi((x+tempo+0.5)/spread);
+    return lo+opt.tie*(hi-lo);
+  }
+  if(!opt.jb||(!st.pd[0]&&!st.pd[1]))return score(lead);
+  // Only Joker ownership affects a leaf. Sample Joker versus non-Joker
+  // without replacement, resolving the older debt first as in val0.
+  function average(x,first,second,stock,jokers,left){
+    if((!first&&!second)||!stock||!left||!jokers)return score(x);
+    const owner=first?p:1-p,bonus=owner===0?opt.jb:-opt.jb;
+    const n=first?first-1:0,m=first?second:second-1;
+    const withJ=average(x+bonus,n,m,stock-1,jokers-1,left-1);
+    if(jokers===stock)return withJ;
+    return (jokers*withJ+(stock-jokers)*average(x,n,m,stock-1,jokers,left-1))/stock;
+  }
+  return average(lead,st.pd[p],st.pd[1-p],deckTot(st),st.dk[J],st.dn);
+}
 // Exact values (full window) are cached for the length of one root analysis: trades reach the same positions
 // by many routes (trade a then b, or b then a; different draws that leave the same hand).
 const keyOf=(st,p,d)=>st.b.join('')+'|'+st.h[0].join(',')+'|'+st.h[1].join(',')+'|'+st.sc+'|'+st.pd+'|'+st.dk.join(',')+'|'+st.dn+'|'+st.passes+'|'+(st.tl||'')+'|'+p+d;
@@ -74,12 +89,9 @@ function val(st,p,d,a,b,opt){
 function val0(st,p,d,a,b,opt){
   // Resolve owed draws, oldest first: a draw the mover still owes is older than the one the other side
   // owes from the play it just made. Every draw happens before the next move, since hands are face up.
-  // A draw for someone who never moves again inside the look-ahead only matters through the Joker credit,
-  // so it is left to leaf() as an expectation unless the deck is nearly out.
   for(const q of [p,1-p]){if(!st.pd[q])continue;
     const tot=deckTot(st);
     if(!tot){const pd=st.pd.slice();pd[q]=0;st={...st,pd};continue}
-    if(q!==p&&d<2&&st.dn>=3)continue;
     let ev=0;for(const [t,c] of outcomes(st))ev+=c/tot*val(drawOne(st,q,t),p,d,-Infinity,Infinity,opt);
     return ev}
   const ms=movesFor(st.b,st.h[p],opt.cap);
@@ -164,7 +176,7 @@ function rootOptions0(st,d,opt,only){
 // depth; each deeper pass re-values every play, and other options only while within `margin` of the best, so the options compared at
 // the final depth were all searched equally deep. Options dropped earlier keep their shallower value (depth says which).
 function solve(st,opt,depths,margin,budget,progress){const t0=Date.now(),byKey=new Map();let active=null,used=0;
-  try{for(const d of depths){PE.deadline=used?t0+budget:Infinity;PE.nodes=0;
+  try{for(const d of depths){PE.deadline=used||progress?t0+budget:Infinity;PE.nodes=0;
       let r;try{r=rootOptions(st,d,opt,active)}catch(e){if(e!=='budget')throw e;break}
       for(const o of r)byKey.set(o.key,{...o,depth:d});used=d;
       if(progress)progress([...byKey.values()],used);

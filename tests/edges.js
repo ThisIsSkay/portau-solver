@@ -41,3 +41,19 @@ for (const terminal of [{...funded,b:Array(13).fill(1)}, {...funded,passes:2}]) 
   assert.deepEqual(engine.rootMoves(terminal, 1, options), []);
 }
 console.log('ok   terminal states, Joker legality, last-card capture, eligibility and exact draw odds');
+const noPoints = {...funded,sc:[0,0]};
+assert(engine.canTradeAll(noPoints,0,{...options,allCost:0}));
+assert.equal(engine.canTradeAll(noPoints,0,{...options,allCost:0,allowAllAtZero:false}),false);
+assert(engine.canTradeAll(funded,0,{...options,allCost:0,allowAllAtZero:false}));
+assert.equal(engine.canTradeAll(noPoints,0,{...options,allCost:1,allowAllAtZero:true}),false);
+// With a nonlinear win leaf, average the two final probabilities.
+const lateBoard = Array(13).fill(1);
+lateBoard[0] = lateBoard[1] = 0;
+const lateHands = [zero(), zero()];
+lateHands[0][0] = lateHands[1][1] = 1;
+const lastTwo = zero();
+lastTwo[3] = lastTwo[13] = 1;
+const late = {b:lateBoard, h:lateHands, dk:lastTwo, dn:2, pd:[0,0], sc:[5,0], tl:[0,0], passes:0};
+const win = {...options,obj:'win',jb:3,tradeDepth:0};
+const reference = require('./reference').rootOptions(late,1,win);
+assert(Math.abs(engine.rootOptions(late,1,win)[0].v-reference.p0_0)<1e-12);

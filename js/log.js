@@ -34,7 +34,7 @@ function persist(){
 const save=()=>{clearTimeout(saveT);saveT=setTimeout(persist,300)};
 const last=()=>E[E.length-1];
 const match=()=>last()?last().match:1;
-const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,!!S.unknownTurn,S.ps,S.disc,S.fr,S.pf,S.pfN,settingsOf(S)]);
+const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,!!S.unknownTurn,S.ps,S.disc,S.fr,S.pf,S.pfN,S.owed,settingsOf(S)]);
 const txtCard=c=>c[0]<0?'?':R[c[0]]+(c[1]||'');
 const boardTxt=b=>b.map((x,i)=>x===0?'.':x===2?'JKR':R[i]).join(' ');
 const who=p=>p==null?'Unknown':p===0?'You':'House';
@@ -85,7 +85,7 @@ function check(prev,cur,set){
   if(placed.length===1&&cur.sc[0]===prev.sc[0]&&cur.sc[1]===prev.sc[1])notes.push('Scores unchanged after a play (not updated yet?)');
   if(cur.turn!==prev.turn)events.push(`Turn: ${who(cur.turn)}`);
   return {probs,notes,events}}
-function settingsOf(S){return {tc:S.tc,ac:S.ac,rc:S.rc,cap:S.cap,cr:S.cr,cj:S.cj,ob:S.ob,dp:S.dp,hm:S.hm,dn:S.dn,tl:S.tl}}
+function settingsOf(S){return {tc:S.tc,ac:S.ac,az:S.az,rc:S.rc,cap:S.cap,cr:S.cr,cj:S.cj,ob:S.ob,dp:S.dp,hm:S.hm,dn:S.dn,tl:S.tl}}
 function add(S,src,meta){
   const prev=last(),h=handsOf(S,src,meta,prev);
   let m=match();
