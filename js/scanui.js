@@ -1,0 +1,76 @@
+// Screen-reading panel: upload, paste, live window capture, pop-out answer, teach-by-tapping.
+{
+const $=id=>document.getElementById(id);
+const KEY='portau_glyphs_v1';
+let mine=[];try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))mine=x.filter(t=>t&&Array.isArray(t.v)&&t.v.length===192&&Number.isInteger(t.r))}catch(e){}
+const lib=()=>PORTAU_TEMPLATES.glyphs.concat(mine);
+const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}};
+const R=PortauScan.RANKS;
+let last=null,lastFrame=null,stream=null,timer=null,video=null,lastSig='',stableSig='',stableN=0,pip=null;
+const msg=t=>{$('scMsg').textContent=t};
+function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
+  // preview with boxes
+  const c=$('scView'),sc=Math.min(1,900/f.W);c.width=Math.round(f.W*sc);c.height=Math.round(f.H*sc);const x=c.getContext('2d');
+  x.drawImage(f.canvas,0,0,c.width,c.height);x.lineWidth=2;x.font='bold 14px Inter,sans-serif';
+  for(const b of r.boxes){if(b.kind==='slot'){x.strokeStyle=b.state===2?'#e0aa2a':b.state?'#5fd39c':'rgba(255,255,255,.35)';
+      x.strokeRect((b.cx-b.w*.32)*sc,(b.cy-b.h*.3)*sc,b.w*.64*sc,b.h*.6*sc)}
+    else if(!b.empty&&b.box){const ok=b.cl.rank!=null;x.strokeStyle=ok?'#5fd39c':'#ff5a36';x.strokeRect(b.box.x*sc-2,b.box.y*sc-2,b.box.w*sc+4,b.box.h*sc+4);
+      x.fillStyle=ok?'#5fd39c':'#ff5a36';x.fillText(ok?R[b.cl.rank]:'?',(b.box.x+b.box.w)*sc+4,(b.box.y+b.box.h/2)*sc+5)}}
+  // card chips
+  const cards=r.boxes.filter(b=>(b.kind==='hand'&&!b.empty)||(b.kind==='slot'&&b.state));
+  $('scCards').innerHTML='';
+  cards.forEach(b=>{const btn=document.createElement('button');btn.className='sccard'+(b.kind==='hand'&&b.cl.rank==null?' unk':'');
+    const cv=document.createElement('canvas');cv.width=40;cv.height=52;const g=b.box||{x:b.cx-b.w/2,y:b.cy-b.h/2,w:b.w,h:b.h};
+    const pad=b.kind==='hand'?g.h*0.4:0;cv.getContext('2d').drawImage(f.canvas,g.x-pad*0.3,g.y-pad*0.3,g.w+pad*1.2,g.h+pad*1.2,0,0,40,52);
+    const who=b.kind==='slot'?'Board '+R[b.i]:b.p===0?'You':'House';
+    const lab=b.kind==='slot'?(b.state===2?'Joker':'Card'):(b.cl.rank==null?'?':R[b.cl.rank]);
+    btn.append(cv);const t=document.createElement('span');t.textContent=lab;btn.append(t);const sm=document.createElement('small');sm.textContent=who;btn.append(sm);
+    btn.onclick=()=>teach(b);$('scCards').append(btn)});
+  $('scCount').textContent=`${PORTAU_TEMPLATES.glyphs.length} built in, ${mine.length} learned in this browser.`;
+  const unknown=r.hands.flat().filter(v=>v==null).length;
+  return unknown}
+function applyRead(r){const clean={board:r.board,hands:r.hands.map(h=>h.filter(v=>v!=null)),turn:r.turn};window.PortauApp.apply(clean)}
+function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could not read that image.');return}
+  const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text);const unknown=show(f,r);
+  const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
+  if(!auto){applyRead(r);msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet: tap the red one below and pick its rank.`:''}`);return}
+  // live: apply once the same reading is seen twice in a row and it changed
+  const sig=JSON.stringify([r.board,r.hands,r.turn]);
+  if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
+  if(stableN===2&&sig!==lastSig){lastSig=sig;if(!unknown)applyRead(r);
+    msg(unknown?`Live: ${unknown} card${unknown>1?'s':''} not recognised. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}.`)}}
+function teach(b){const box=$('scPick');box.hidden=false;
+  const opts=b.kind==='slot'?[[b.i,'Card ('+R[b.i]+')'],[13,'Joker']]:R.map((r,i)=>[i,i===13?'JKR':r]);
+  box.innerHTML=`<b>${b.kind==='slot'?'Board slot '+R[b.i]:(b.p===0?'Your':"House's")+' card'}: what is it?</b><div class="pick">${opts.map(([v,l])=>`<button data-r="${v}">${l}</button>`).join('')}<button data-r="x">Cancel</button></div>`;
+  box.onclick=e=>{const t=e.target.closest('button');if(!t)return;box.hidden=true;if(t.dataset.r==='x')return;const r=+t.dataset.r;
+    if(b.glyph){mine.push({r,src:b.kind==='slot'?2:b.p,aspect:+b.glyph.aspect.toFixed(3),v:b.glyph.v.map(x=>+x.toFixed(2))});save()}
+    if(b.kind==='slot')last.board[b.i]=r===13?2:1;else{const res=PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text);last=res}
+    const unk=show(lastFrame,last);applyRead(last);lastSig='';
+    msg(unk?`Learned. ${unk} more to identify.`:'Learned. All cards recognised.')}}
+// inputs
+$('scFile').onchange=e=>{const file=e.target.files[0];if(!file)return;const img=new Image();img.onload=()=>{scan(img,false);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(file);e.target.value=''};
+document.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(!it)return;e.preventDefault();
+  const img=new Image();img.onload=()=>{scan(img,false);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(it.getAsFile())});
+document.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.type.startsWith('image/')))e.preventDefault()});
+document.addEventListener('drop',e=>{const file=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(!file)return;e.preventDefault();
+  const img=new Image();img.onload=()=>{scan(img,false);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(file)});
+async function startLive(){if(!navigator.mediaDevices?.getDisplayMedia){msg('This browser cannot capture a window. Use Chrome or Edge on a PC, or upload/paste screenshots instead.');return}
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:5},audio:false})}catch(e){msg('Screen capture was not started.');return}
+  video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play().catch(()=>{});
+  stream.getVideoTracks()[0].addEventListener('ended',stopLive);
+  $('scLive').hidden=true;$('scStop').hidden=false;lastSig='';msg('Live: watching the game…');
+  timer=setInterval(()=>{if(video.readyState>=2&&video.videoWidth)scan(video,true)},1000)}
+function stopLive(){clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('scLive').hidden=false;$('scStop').hidden=true;msg('Live scan stopped.')}
+$('scLive').onclick=startLive;$('scStop').onclick=stopLive;
+// pop-out answer window that stays on top (Chrome and Edge)
+if('documentPictureInPicture' in window){$('scPip').hidden=false;
+  $('scPip').onclick=async()=>{if(pip){pip.close();return}
+    pip=await documentPictureInPicture.requestWindow({width:420,height:150});
+    pip.document.body.style.cssText='margin:0;background:#0f4a36;color:#eaf3ee;font:16px/1.4 Inter,system-ui,sans-serif;padding:12px';
+    const st=pip.document.createElement('style');st.textContent='.big{font:700 22px Oxanium,Inter,sans-serif;color:#fff}.big b{color:#ff5a36}.why{color:#cfe2d7;font-size:14px;margin-top:4px}';pip.document.head.append(st);
+    const box=pip.document.createElement('div');pip.document.body.append(box);
+    const sync=()=>{box.innerHTML=$('verdict').innerHTML};sync();const mo=new MutationObserver(sync);mo.observe($('verdict'),{childList:true,subtree:true});
+    pip.addEventListener('pagehide',()=>{mo.disconnect();pip=null})}}
+$('scExport').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(mine));msg(`Copied ${mine.length} learned shapes.`)}catch(e){msg('Copy was blocked by the browser.')}};
+$('scForget').onclick=()=>{mine=[];save();msg('Forgot the shapes learned in this browser.');if(lastFrame)show(lastFrame,PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text))};
+}

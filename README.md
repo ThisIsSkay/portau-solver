@@ -12,6 +12,16 @@ Everything runs in your browser. Nothing is uploaded.
 - Playing a rank card onto a Joker takes the Joker into your hand, draws nothing, scores 0 (1 is a setting).
 - Trade (1 point in Update 45, 2 in the tournament rules) and redraw only when you have no legal play.
 
+## Reading the game screen
+The page can read the board, both hands and whose turn it is straight from Warframe, in your browser:
+- **Live scan** (Chrome or Edge on PC): click it, pick the Warframe window, and the solver follows the game. Use Windowed or Borderless mode; exclusive Full Screen captures black.
+- **Upload** a screenshot, **paste** one (Win+Shift+S, then Ctrl+V), or drag it onto the page.
+- **Pop out answer** opens a small always-on-top window with the best move (Chrome and Edge).
+
+Rank shapes are matched against examples. If a card shows red with a "?", tap it and pick its rank once; the page remembers that shape in your browser. *Learned shapes → Copy* gives you text you can send in so the shape gets built in for everyone (`js/templates.js`).
+
+The table is assumed to scale with the window height and stay centred; this has been checked at 1280, 2000 and 2560 pixels wide. Scores are not read yet; enter them by hand if you want the edge to show the real totals.
+
 ## Develop
 No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` (checks the engine against an independent brute-force solver).
 

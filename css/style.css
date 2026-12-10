@@ -70,3 +70,20 @@ details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;alig
 @media(max-width:600px){.slot .tag{display:none}table{font-size:13px}th,td{padding:6px 4px}.chip{width:42px;height:56px}}
 @media(prefers-reduced-motion:reduce){.slot{transition:none}}
 footer{border-top:1px solid var(--line)}
+
+.scanband{border-bottom:1px solid var(--line);padding-block:20px}
+.scanbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
+.scanbar h2{margin:0}
+.filebtn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;cursor:pointer;color:var(--ink);font-size:16px}
+.filebtn:focus-within{outline:3px solid var(--hot)}
+#scLive{background:var(--felt);color:#fff;border-color:var(--felt)}
+.scangrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-top:12px;align-items:start}
+#scView{width:100%;height:auto;border-radius:8px;background:#000}
+.sccards{display:flex;flex-wrap:wrap;gap:8px}
+.sccard{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;border-radius:8px;border:1px solid var(--line);background:var(--panel);min-height:44px;font:600 14px Inter,sans-serif;color:var(--ink)}
+.sccard canvas{width:40px;height:52px;border-radius:4px;background:#fff}
+.sccard.unk{border:2px solid var(--hot)}
+.sccard small{font-weight:400;color:var(--mute);font-size:12px}
+.scpick{position:fixed;inset:auto 16px 16px 16px;max-width:520px;margin:auto;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:14px;box-shadow:0 10px 40px rgba(0,0,0,.3);z-index:9}
+.scpick .pick{margin-top:8px}
+@media(max-width:820px){.scangrid{grid-template-columns:minmax(0,1fr)}}

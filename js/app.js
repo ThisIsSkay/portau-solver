@@ -108,5 +108,8 @@ $('tc').onchange=e=>{S.tc=+e.target.value;render()};
 $('cp').onchange=e=>{S.cap=+e.target.value;render()};
 $('dp').onchange=e=>{S.dp=+e.target.value;render()};
 $('hm').onchange=e=>{S.hm=e.target.value;render()};
+// Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
+window.PortauApp={apply(r){push();S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
+  if(r.turn===0||r.turn===1)S.turn=r.turn;S.tt=0;render()}};
 render();
 }
