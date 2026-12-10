@@ -63,7 +63,7 @@ function render(){save();
   $('out').replaceChildren();
   if(window.PortauLog)PortauLog.state(S,logSrc||'manual',logMeta);logSrc=null;logMeta=null;
   const me=S.turn===0;
-  $('tMe').setAttribute('aria-pressed',me);$('tHouse').setAttribute('aria-pressed',!me);
+  $('tMe').setAttribute('aria-pressed',!S.unknownTurn&&me);$('tHouse').setAttribute('aria-pressed',!S.unknownTurn&&!me);
   $('s0').value=S.sc[0];$('s1').value=S.sc[1];$('tc').value=S.tc;$('dp').value=S.dp;$('hm').value=S.hm;$('cp').value=S.cap;$('dn').value=S.dn==null?'':S.dn;
   $('ob').value=S.ob;$('ac').value=S.ac;$('rc').value=S.rc;$('cr').value=S.cr;$('cj').value=S.cj;
   $('tl0').value=S.tl[0]==null?'':S.tl[0];$('tl1').value=S.tl[1]==null?'':S.tl[1];
@@ -87,6 +87,7 @@ function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
   if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">${S.ps>=2?'Both sides ended their turn in a row.':'All 13 slots are filled.'}</div>`;
     $('out').innerHTML='<p class="note">Press New game to start again.</p>';$('mvTitle').textContent='Game over';$('verdict').classList.remove('busy');return}
+  if(S.unknownTurn){$('verdict').textContent='Choose whose turn it is.';$('verdict').classList.remove('busy');return}
   const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1];
   const hs=sum(st.h[0]),deckLeft=st.dn>0&&sum(st.dk)>0,os=sum(st.h[1]);
   const sn=seen(),over4=R.filter((r,i)=>sn[i]>limit(i));
@@ -166,8 +167,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||
   else if(d.opt!==undefined)doOption(+d.opt);
   else if(d.dc!==undefined){push();S.disc[+d.dc]=Math.max(0,S.disc[+d.dc]-1);render()}
   else if(d.adddc!==undefined){const r=+d.adddc;if(seen()[r]<limit(r)){push();S.disc[r]++;render()}}});
-$('tMe').onclick=()=>{if(S.turn!==0){S.turn=0;resetTurn();render()}};
-$('tHouse').onclick=()=>{if(S.turn!==1){S.turn=1;resetTurn();render()}};
+function selectTurn(p){if(p!==S.turn||S.unknownTurn){push();if(p!==S.turn)resetTurn();S.turn=p;S.unknownTurn=false;render()}}
+$('tMe').onclick=()=>selectTurn(0);
+$('tHouse').onclick=()=>selectTurn(1);
 $('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
 $('reset').onclick=()=>{push();logSrc='new-game';S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
@@ -191,7 +193,8 @@ $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
-  if((r.turn===0||r.turn===1)&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
+  S.unknownTurn=r.turn!==0&&r.turn!==1;
+  if(!S.unknownTurn&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
   for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
     if(S.pf===p&&S.pfN>0){const o=counts(old[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
     S.fr[p]=fr}

@@ -153,7 +153,7 @@ function ncc(F,fw,fh,T,tw,th,x0,y0){let sf=0,sff=0,st=0;const n=tw*th;
 let boardT=null;
 function boardTemplate(){if(boardT)return boardT;const b=PORTAU_TEMPLATES.board;if(!b)return null;
   const a=new Float32Array(b.w*b.h);for(let i=0;i<a.length;i++)a[i]=parseInt(b.data[i],36);boardT={a,w:b.w,h:b.h};return boardT}
-function locate(f,hint){const B=boardTemplate();if(!B)return null;
+function locate(f,hint){if(f.W<16||f.H<8)return null;const B=boardTemplate();if(!B)return null;
   const WW=Math.min(480,f.W),sc=f.W/WW,WH=Math.round(f.H/sc);const G=edges(grayDown(f,[0,0,f.W,f.H],WW,WH),WW,WH);
   const tryPose=(u,X,Y)=>{const th=Math.max(4,Math.round(u*B.h/B.w));if(X<0||Y<0||X+u>WW||Y+th>WH)return -1;return ncc(G,WW,WH,prepT(resample(B.a,B.w,B.h,u,th)),u,th,X,Y)};
   // quick check of the previous pose
@@ -207,6 +207,7 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   if(pose)M={k:pose.k,c:(xr,yr)=>[pose.ox+xr*pose.k,pose.oy+yr*pose.k],l:M.l};
   const k=M.k;
   const res={board:[],hands:[[],[]],turn:null,boxes:[],game:g,pose};
+  if(!pose)return res;
   // board
   for(let i=0;i<13;i++){const [cx,cy]=M.c(REF.board.x0+i*REF.board.pitch,REF.board.cy);const w=REF.board.w*k,h=REF.board.h*k;
     // an empty slot is a dark diamond (light share about 0.1); a card is over 0.4 even when it is mostly artwork (Joker, J/Q/K) or in shade at the table's ends
@@ -242,7 +243,9 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   if(tr){res.turn=tr.turn;res.turnScore=tr.score;pose.labelM=tr.m}
   else if(textLib?.PLAYING){const sc={};for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);
       const tf=textFeat(f,[x0,y0,x1,y1]);sc[side]=dist(tf,textLib.PLAYING)-(textLib.WAITING?dist(tf,textLib.WAITING):0)}
-    res.turn=sc.bot<sc.top?0:1;res.turnScore=sc}
+    if(sc.bot<0&&sc.top>0)res.turn=0;
+    if(sc.top<0&&sc.bot>0)res.turn=1;
+    res.turnScore=sc}
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}

@@ -212,6 +212,77 @@ class BrowserTests(unittest.TestCase):
         self.click('[data-lgnote]')
         self.assertEqual(self.log()[-1]['note'],'checked')
 
+    def canvas(self,width=1000,height=576,k=.5):
+        function=(ROOT/'tests/synthetic-table.js').read_text()
+        self.js("args=>{window.table=("+function+")(args)}",dict(width=width,height=height,k=k))
+
+    def test_scanner_geometry(self):
+        for w,h,k in [(1000,576,.5),(1440,810,.63),(1600,670,.55)]:
+            self.canvas(w,h,k)
+            res=self.js("""() => {const r=PortauScan.read(table,PORTAU_TEMPLATES.glyphs,PORTAU_TEMPLATES.text);
+              return {scale:r.pose?.k,hands:r.hands,turn:r.turn,board:r.board}}""")
+            self.assertAlmostEqual(res['scale'],k,delta=.01)
+            self.assertEqual(res['hands'],[[None],[None]])
+            self.assertIsNone(res['turn'])
+            self.assertEqual(res['board'],[1,2]+[0]*11)
+        self.assertIsNone(self.js("""() => {const c=document.createElement('canvas');
+            c.width=640;c.height=360;return PortauScan.locate(PortauScan.frame(c))}"""))
+
+    def test_turn_labels(self):
+        for turn,y in [(0,1020),(1,270)]:
+            self.canvas(2000,1152,1)
+            result=self.js("""y=>{const g=table.getContext('2d'),l=PORTAU_TEMPLATES.label;
+               for(let j=0;j<l.h;j++)for(let i=0;i<l.w;i++)if(l.data[j*l.w+i]==='1')g.fillRect(90+i,y+j,1,1);
+               return PortauScan.read(table,PORTAU_TEMPLATES.glyphs,PORTAU_TEMPLATES.text).turn}""",y)
+            self.assertEqual(result,turn)
+
+    def test_learned_shape(self):
+        self.canvas()
+        self.js("""async () => {const g=table.getContext('2d');g.fillStyle='black';
+          g.fillRect(686,840,5,32);g.fillRect(686,855,19,6);
+          const f=new File([await new Promise(done=>table.toBlob(done))],'custom.png',{type:'image/png'});
+          const dt=new DataTransfer();dt.items.add(f);window.customFile=f;
+          document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}))}""")
+        self.page.wait_for_selector('#scCards .sccard')
+        self.click('#scCards .sccard:has-text("You")')
+        self.click('#scPick [data-r="8"]')
+        self.assertEqual(self.js('JSON.parse(localStorage.portau_glyphs_v2)[0].r'),8)
+        self.page.reload()
+        self.assertIn('1 learned',self.js("""() => {const count=JSON.parse(localStorage.portau_glyphs_v2).length;
+          return count+' learned'}"""))
+
+    def test_scan_controls(self):
+        self.canvas()
+        self.js("""async () => {window.file=new File([await new Promise(r=>table.toBlob(r))],'table.png',{type:'image/png'});
+             const dt=new DataTransfer();dt.items.add(file);const el=document.querySelector('#scFile');el.files=dt.files;el.dispatchEvent(new Event('change'))}""")
+        self.page.wait_for_function("document.querySelector('#scMsg').textContent.includes('not recognised')")
+        self.assertIn('?',self.log()[-1]['you'])
+        self.click('#scCards .unk')
+        self.click('#scPick [data-r="6"]')
+        self.assertEqual(self.state()['h'][0],[6])
+        self.assertIn('7*',self.log()[-1]['you'])
+        self.assertIn('7*',self.log()[0]['you'])
+        self.assertIn('?',self.log()[0]['house'])
+        self.js("""() => {let dt=new DataTransfer();dt.items.add(file);
+          document.dispatchEvent(new ClipboardEvent('paste',{clipboardData:dt}))}""")
+        self.page.wait_for_function("document.querySelector('#scMsg').textContent.startsWith('Read ')")
+        self.assertEqual(self.state()['h'][0],[])
+        self.assertEqual(self.page.locator('[data-opt]').count(),0)
+        self.click('#tMe')
+        self.page.wait_for_selector('[data-opt]')
+
+    def test_live_restart(self):
+        self.canvas()
+        self.js("""() => {navigator.mediaDevices.getDisplayMedia=async()=>{
+          const stream=table.captureStream(5);setTimeout(()=>table.getContext('2d').fillRect(0,0,1,1),80);
+          return stream}}""")
+        for _ in range(2):
+            self.click('#scLive')
+            self.page.wait_for_function("document.querySelector('#scMsg').textContent.startsWith('Live: ')",timeout=10000)
+            self.page.wait_for_function("document.querySelector('#scMsg').textContent.includes('in hand not recognised')",timeout=10000)
+            self.click('#scStop')
+            self.assertEqual(self.page.locator('#scMsg').inner_text(),'Live scan stopped.')
+
     def test_responsive(self):
         self.js("""() => {window.gaps=[];let t=performance.now();
           setInterval(()=>{let now=performance.now();gaps.push(now-t);t=now},30);document.querySelector('#reset').click()}""")

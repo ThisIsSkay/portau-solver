@@ -34,10 +34,10 @@ function persist(){
 const save=()=>{clearTimeout(saveT);saveT=setTimeout(persist,300)};
 const last=()=>E[E.length-1];
 const match=()=>last()?last().match:1;
-const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,S.ps,S.disc,S.fr,S.pf,S.pfN,settingsOf(S)]);
+const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,!!S.unknownTurn,S.ps,S.disc,S.fr,S.pf,S.pfN,settingsOf(S)]);
 const txtCard=c=>c[0]<0?'?':R[c[0]]+(c[1]||'');
 const boardTxt=b=>b.map((x,i)=>x===0?'.':x===2?'JKR':R[i]).join(' ');
-const who=p=>p===0?'You':'House';
+const who=p=>p==null?'Unknown':p===0?'You':'House';
 const multi=list=>{const m=new Map();for(const c of list)if(c[0]>=0)m.set(c[0],(m.get(c[0])||0)+1);return m};
 const minus=(a,b)=>{const m=multi(b),out=[];for(const c of a){if(c[0]<0)continue;const n=m.get(c[0])||0;if(n>0)m.set(c[0],n-1);else out.push(c[0])}return out};
 // Hand cards as [rank (-1 unknown), mark]: from the scanner's own list when this entry is a scan, otherwise
@@ -91,7 +91,7 @@ function add(S,src,meta){
   let m=match();
   if(src==='new-game'||(prev&&prev.b.some(Boolean)&&S.b.every(x=>x===0)))m=prev?m+1:1;
   const set=settingsOf(S),setS=JSON.stringify(set);
-  const e={n:(prev?prev.n:0)+1,match:m,time:new Date().toISOString(),src,turn:S.turn,sc:S.sc.slice(),b:S.b.slice(),h,disc:S.disc?S.disc.slice():null,ps:S.ps,sig:sigOf(S)};
+  const e={n:(prev?prev.n:0)+1,match:m,time:new Date().toISOString(),src,turn:S.unknownTurn?null:S.turn,sc:S.sc.slice(),b:S.b.slice(),h,disc:S.disc?S.disc.slice():null,ps:S.ps,sig:sigOf(S)};
   if(!prev||prev.match!==m||prev.setS!==setS){e.settings=set}e.setS=setS;
   if(meta&&meta.cards)e.readSig=JSON.stringify(meta.cards);
   if(meta&&meta.action)e.action=meta.action;
