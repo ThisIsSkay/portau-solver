@@ -25,8 +25,9 @@ function mapper(g){const k=g.h/REF.H;return {k,
   c:(xr,yr)=>[g.x+g.w/2+(xr-REF.CX)*k,g.y+yr*k],     // centred table
   l:(xr,yr)=>[g.x+xr*k,g.y+yr*k]}}                    // left-anchored HUD
 // ---------- card finding ----------
-function whiteFrac(f,x0,y0,x1,y1){let n=0,t=0;const s=Math.max(1,Math.round((x1-x0)/40));
-  for(let y=y0;y<y1;y+=s)for(let x=x0;x<x1;x+=s){t++;if(isWhite(px(f,x,y)))n++}return t?n/t:0}
+// lo: darkest channel that still counts as card face (cards at the table's ends are drawn in shade)
+function whiteFrac(f,x0,y0,x1,y1,lo=165){let n=0,t=0;const s=Math.max(1,Math.round((x1-x0)/40));
+  for(let y=y0;y<y1;y+=s)for(let x=x0;x<x1;x+=s){t++;const p=px(f,x,y),mn=Math.min(...p);if(mn>lo&&Math.max(...p)-mn<70)n++}return t?n/t:0}
 // Tight box of the white card around an expected centre.
 function cardBox(f,cx,cy,w,h){const x0=cx-w*0.8,x1=cx+w*0.8,y0=cy-h*0.75,y1=cy+h*0.75;
   const step=Math.max(1,Math.round(w/60));const cols=[],rows=[];
@@ -208,13 +209,13 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   const res={board:[],hands:[[],[]],turn:null,boxes:[],game:g,pose};
   // board
   for(let i=0;i<13;i++){const [cx,cy]=M.c(REF.board.x0+i*REF.board.pitch,REF.board.cy);const w=REF.board.w*k,h=REF.board.h*k;
-    // an empty slot is a dark diamond (white share under 0.1); a card is over 0.4 even when it is mostly artwork (Joker, J/Q/K)
-    const wf=whiteFrac(f,cx-w*0.45,cy-h*0.45,cx+w*0.45,cy+h*0.45);let state=0,box=null,gl=null,cl=null;
+    // an empty slot is a dark diamond (light share about 0.1); a card is over 0.4 even when it is mostly artwork (Joker, J/Q/K) or in shade at the table's ends
+    const wf=whiteFrac(f,cx-w*0.45,cy-h*0.45,cx+w*0.45,cy+h*0.45,130);let state=0,box=null,gl=null,cl=null;
     if(wf>0.2){state=1;box=cardBox(f,cx,cy,w,h);gl=box&&glyph(f,box.x+box.w/2,box.y+box.h/2,box.w,box.h);cl=classify(gl,lib.filter(t=>t.r===i||t.r===13));
-      // A slot holds its own rank or a Joker. Number cards (A-10) are mostly white (0.7+); a Joker is mostly artwork (under 0.5),
+      // A slot holds its own rank or a Joker. Number cards (A-10) are mostly white (0.75+); a Joker is mostly artwork (under 0.65),
       // so on A-10 the white share decides. J, Q and K are artwork too, so there only a clear Joker match counts.
       // On J, Q and K slots a Joker is told apart by the JOKER lettering down its corner.
-      if(i<=9?wf<0.6:(cl.rank===13||(wf<0.6&&letterStack(f,cx-w*0.6,cy-h*0.6,cx,cy+h*0.15,h*0.95)>=4)))state=2}
+      if(i<=9?wf<0.7:(cl.rank===13||(wf<0.7&&letterStack(f,cx-w*0.6,cy-h*0.6,cx,cy+h*0.15,h*0.95)>=4)))state=2}
     res.board.push(state);res.boxes.push({kind:'slot',i,cx,cy,w,h,box,state,glyph:gl,cl,wf})}
   // hands: 0 = you (bottom), 1 = House (top)
   for(const [p,H] of [[0,REF.mine],[1,REF.house]])H.cx.forEach((xr,j)=>{const [cx,cy]=M.c(xr,H.cy);const w=H.w*k,h=H.h*k;
@@ -233,7 +234,7 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
     if(wf<0.6){let n=0;if(p===0)n=letterStack(f,cx-w*0.66,cy-h*0.66,cx-w*0.02,cy-h*0.02,h);
       else{const c=cardBox(f,cx,cy,w,h);if(c)n=letterStack(f,c.x-c.w*0.05,c.y-c.h*0.05,c.x+c.w*0.4,c.y+c.h*0.75,c.h)}
       if(n>=4)cl={rank:13,guess:13,d:0,margin:1,stack:n}}
-    if(!gl&&cl.rank==null&&wf<0.3)return empty();
+    if(!gl&&cl.rank==null&&whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35,130)<0.3)return empty();   // cards are 0.45+ here, even small artwork ones
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
   // whose turn: find the PLAYING label; fall back to the fixed label boxes
