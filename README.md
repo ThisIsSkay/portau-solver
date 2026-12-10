@@ -1,5 +1,7 @@
 # Portau Solver
 
+**▶ Use it here: https://thisisskay.github.io/portau-solver/**
+
 Fan-made move solver for **Portau**, the 13-slot card minigame in Warframe. Enter the board and both face-up hands; it ranks every legal play by points now and by a look-ahead that averages unknown draws and assumes the House replies well. With no legal play it compares ending the turn, trading a card and redrawing.
 
 Everything runs in your browser. Nothing is uploaded.
