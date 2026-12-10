@@ -41,7 +41,7 @@ Any window size or shape works: the page finds the row of 13 slots wherever it i
 
 Scores are read from the "N POINTS" text above each portrait (digits 0, 1, 2, 5, 8 from real screenshots, the rest from a matching font). They matter: they decide whether you can trade and how safe a lead is. On very small windows (under about 1100 px wide) they may not be found; the page then says so and keeps the scores you typed.
 
-Live mode smooths out flicker: while the board and the turn stay the same, a hand can only change by a trade, which costs a point. So a card that drops to "?" keeps its last reading, and a hand that changes while that player's score stays the same is treated as a misread. The cyan glow around playable cards is ignored when reading ranks, and a J corner with the JOKER lettering below it is read as a Joker.
+Live mode smooths out flicker: while the board and the turn stay the same, a hand can only change by a trade, which costs a point. So a card that drops to "?" keeps its last reading, and a hand that changes while that player's score stays the same is treated as a misread. A card still sliding into its slot can look like a Joker for a moment; if a hand just lost that rank and no hand lost a Joker, it is taken as the card. The cyan glow around playable cards is ignored when reading ranks, and a J corner with the JOKER lettering below it is read as a Joker.
 
 ## Match log
 

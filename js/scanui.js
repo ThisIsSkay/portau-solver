@@ -43,6 +43,11 @@ function applyRead(r,src,corrected){const conf=r.conf||confs(r);
 // and a hand that changes while that player's score (read from the screen) stays the same is a misread and is ignored.
 function scoreMsg(r){const v=scoreVals(r);if(v[0]!=null&&v[1]!=null)return `Scores read: you ${v[0]}, House ${v[1]}.`;
   return `${v[0]==null&&v[1]==null?'Scores':v[0]==null?'Your score':"The House's score"} could not be read: check ${v[0]==null&&v[1]==null?'them':'it'} below, since scores decide trades and the win chance.`}
+// a card still sliding into its slot can read as a Joker: if a hand lost that rank and no hand lost a Joker, it is the card
+function fixBoard(r){const a=applied;if(!a)return r;const n=(h,v)=>h.filter(x=>x===v).length;let b=null;
+  const jk=[0,1].some(p=>n(a.hands[p],13)>n(r.hands[p],13));
+  for(let i=0;i<13;i++)if(!a.board[i]&&r.board[i]===2&&!jk&&[0,1].some(p=>n(a.hands[p],i)>n(r.hands[p],i))){b=b||r.board.slice();b[i]=1}
+  return b?{...r,board:b}:r}
 function stabilise(r){const a=applied;if(!a||a.turn!==r.turn||a.board.join()!==r.board.join())return {r,held:0};
   const sc=scoreVals(r),conf=confs(r);let held=0;const hands=[];
   for(const p of [0,1]){const now=r.hands[p],was=a.hands[p];
@@ -66,7 +71,7 @@ function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could no
   const sig=JSON.stringify([r.board,r.hands,r.turn]);
   if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
   // the board and turn are always applied, so a card that is not recognised never leaves an old board on screen
-  if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(r);applyRead(st.r,'scan-live');
+  if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(fixBoard(r));applyRead(st.r,'scan-live');
     const unk2=st.r.hands.flat().filter(v=>v==null).length;
     msg(unk2?`Live: ${unk2} card${unk2>1?'s':''} in hand not recognised and left out of the advice. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}. ${scoreMsg(st.r)}`)}}
 function teach(b){const box=$('scPick');box.hidden=false;
@@ -103,5 +108,5 @@ if('documentPictureInPicture' in window){$('scPip').hidden=false;
     pip.addEventListener('pagehide',()=>{mo.disconnect();pip=null})}}
 $('scExport').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(mine));msg(`Copied ${mine.length} learned shapes.`)}catch(e){msg('Copy was blocked by the browser.')}};
 $('scForget').onclick=()=>{mine=[];save();msg('Forgot the shapes learned in this browser.');if(lastFrame)show(lastFrame,PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text))};
-window.PortauScanUI={stabilise:r=>stabilise(r),setApplied:a=>{applied=a}};   // for tests
+window.PortauScanUI={stabilise:r=>stabilise(r),fixBoard:r=>fixBoard(r),setApplied:a=>{applied=a}};   // for tests
 }
