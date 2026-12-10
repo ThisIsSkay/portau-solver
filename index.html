@@ -26,21 +26,32 @@
   <div class="panel"><h2>Your hand</h2><div class="hand" id="h0"></div><div class="pick" id="p0"></div></div>
   <div class="panel"><h2>House hand</h2><div class="hand" id="h1"></div><div class="pick" id="p1"></div></div>
   <div class="panel"><h2>Score and settings</h2>
-   <div class="row"><label for="s0">You<input id="s0" type="number" inputmode="numeric"></label><label for="s1">House<input id="s1" type="number" inputmode="numeric"></label><label for="tl">Your trades left<input id="tl" type="number" min="0" max="9"></label><label for="dn">Cards in deck<input id="dn" type="number" min="0" max="47" placeholder="unknown"></label></div>
-   <div class="row" style="margin-top:12px"><label for="tc">Trade cost<select id="tc"><option value="1">1 point (Update 45)</option><option value="2">2 points (tournament)</option></select></label>
-   <label for="cp">Card onto a Joker scores<select id="cp"><option value="0">0 points</option><option value="1">1 point</option></select></label></div>
-   <div class="row" style="margin-top:12px"><label for="dp">Look ahead<select id="dp"><option value="2">2 plays: you + House reply</option><option value="4">4 plays: two full rounds</option><option value="6">6 plays: deep (slower early)</option></select></label>
+   <div class="row"><label for="s0">You<input id="s0" type="number" min="0" inputmode="numeric"></label><label for="s1">House<input id="s1" type="number" min="0" inputmode="numeric"></label><label for="dn">Cards in deck<input id="dn" type="number" min="0" max="99" placeholder="unknown"></label></div>
+   <div class="row" style="margin-top:12px"><label for="ob">Aim for<select id="ob"><option value="win">Best chance to win (a tie counts half)</option><option value="win0">Best chance to win (a tie counts as a loss)</option><option value="points">Biggest points lead</option></select></label>
+   <label for="dp">Look ahead<select id="dp"><option value="2">2 plays: you + reply</option><option value="4">4 plays: two full rounds</option><option value="6">6 plays: deep (slower early)</option></select></label>
    <label for="hm">Assume the House<select id="hm"><option value="best">plays its best reply</option><option value="greedy">grabs the most points now</option></select></label></div>
-   <p class="note">Draws are averaged over the cards still unseen: 4 of each rank and 4 Jokers, minus the board and both hands. Fill in the deck count late in the game so the solver knows when draws stop; it counts down as you press Played.</p>
+   <details class="rules"><summary>Rules <span class="note">(confirmed rules are fixed; unconfirmed ones are settings)</span></summary>
+    <p class="note"><b>Confirmed in game:</b> 4 cards per hand. A single trade costs points and needs at least that many points (never below 0; none at 0 points). You may trade with a playable hand, each card you held at the start of the turn once. A card drawn this turn can be played but not traded. A hand can hold 3+ Jokers.</p>
+    <div class="row"><label for="tc">Single trade costs<select id="tc"><option value="1">1 point (confirmed)</option><option value="2">2 points (tournament)</option></select></label>
+     <label for="tl0">Your trades left this match<input id="tl0" type="number" min="0" max="99" placeholder="no limit"></label><label for="tl1">House trades left<input id="tl1" type="number" min="0" max="99" placeholder="no limit"></label></div>
+    <p class="note">Unconfirmed, set to the game once you know:</p>
+    <div class="row"><label for="ac">Trade All &amp; End Turn costs<select id="ac"><option value="0">0 points (assumed)</option><option value="1">1 point</option><option value="2">2 points</option></select></label>
+     <label for="rc">Discarded cards<select id="rc"><option value="0">leave the game (assumed)</option><option value="1">go back into the deck</option></select></label>
+     <label for="cp">Card onto a Joker scores<select id="cp"><option value="0">0 points (assumed)</option><option value="1">1 point</option></select></label></div>
+    <div class="row" style="margin-top:12px"><label for="cr">Copies of each rank<input id="cr" type="number" min="1" max="9"></label><label for="cj">Jokers in deck<input id="cj" type="number" min="0" max="20"></label></div>
+    <p class="note">Assumed until tested: the deck is 4 of each rank + 4 Jokers; with no play you may end your turn for free, and two ends in a row finish the game; the game also ends when all 13 slots are filled; any board Joker can be taken by its rank.</p>
+   </details>
+   <details class="rules"><summary>Discarded cards (<span id="dcN">0</span>)</summary><div class="hand" id="dc"></div><div class="pick" id="pd"></div>
+    <p class="note">Trades entered here are added automatically. Add a card if the House traded without you entering it; tap one to remove it. When discards leave the game, they are taken out of the draw odds.</p></details>
   </div>
  </div>
  <div>
   <div class="panel"><h2 id="mvTitle">Every legal play, best first</h2><div id="out"></div></div>
   <details class="panel"><summary>How the ranking works</summary>
-   <p class="note"><b>Now</b> is what the play scores this turn. <b>House next</b> is the most the House can score straight after, from its visible hand. <b>Edge</b> is how much the lead changes over the look-ahead: every unknown draw is averaged by its odds, the side that just drew is assumed to show its new card before the other side moves (hands are face up), and the House is assumed to pick its strongest line.</p>
-   <p class="note">Putting a card on a Joker scores 0 (or 1, see settings), draws nothing, and moves that Joker into your hand. A Joker still held when the look-ahead stops is credited at 3 points, so taking one from the House counts.</p>
-   <p class="note">With no legal play, the solver compares ending the turn, trading one card and redrawing the whole hand over the same look-ahead, using exact odds. Inside the look-ahead, a side with no play is assumed to end its turn, and two ends in a row finish the game.</p>
-   <p class="note">Scoring: find the nearest card on each side. Nothing on one side = 2, equal gaps = 7, unequal gaps = 4. Jokers on the board count as cards. Cards discarded earlier are not tracked, so the draw odds are close but not exact.</p>
+   <p class="note"><b>Win chance</b> is the estimated chance of finishing ahead if you take that option and then play well (a tie counts half, or nothing, per the setting). Inside the look-ahead every unknown draw is averaged by its exact odds and the House picks the reply that is worst for you; where the look-ahead stops, the lead (plus 3 per Joker held) is turned into a win chance using how much leads moved in 300,000 simulated games with that many slots left. When the look-ahead reaches the end of the game, the chance is exact. <b>Biggest points lead</b> ranks by the expected lead instead.</p>
+   <p class="note"><b>Trades</b> are weighed against plays every turn, including with a playable hand: a trade costs its points now and is worth it only if the better hand raises the win chance by more. Its value averages every card you could draw, and what you would do next with it (play it, or trade again if it is dead). After you trade, add the new card (or scan): the page re-solves with it, and marks it as drawn this turn so it is not offered for trading.</p>
+   <p class="note">The look-ahead deepens in steps within about a second. Every play is searched to the same depth; trade options far behind after a shorter look are not searched deeper and are shown faded. Inside the look-ahead, a side with no play trades one card if it can and otherwise ends its turn.</p>
+   <p class="note">Putting a card on a Joker scores 0 (or 1, see Rules), draws nothing, and moves that Joker into your hand. Scoring: find the nearest card on each side. Nothing on one side = 2, equal gaps = 7, unequal gaps = 4. Jokers on the board count as cards.</p>
   </details>
  </div>
 </div></section>

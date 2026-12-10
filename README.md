@@ -2,15 +2,32 @@
 
 **▶ Use it here: https://thisisskay.github.io/portau-solver/**
 
-Fan-made move solver for **Portau**, the 13-slot card minigame in Warframe. Enter the board and both face-up hands; it ranks every legal play by points now and by a look-ahead that averages unknown draws and assumes the House replies well. With no legal play it compares ending the turn, trading a card and redrawing.
+Fan-made solver for **Portau**, the 13-slot card minigame in Warframe. Enter the board and both face-up hands (or scan the screen); it ranks every option (each play, each single-card trade, and with no play, ending the turn or Trade All) by its **chance of winning the match**, not just points now.
 
 Everything runs in your browser. Nothing is uploaded.
 
-## Rules assumed
-- Slots A to K; a rank card only goes in its own slot, a Joker in any empty slot.
+## Rules
+**Confirmed in game** (fixed in the solver):
+- Slots A to K; a rank card only goes in its own slot, a Joker in any empty slot. Each hand holds 4 cards.
 - Points: nearest card on each side; open on either side = 2, equal gaps = 7, unequal = 4. Jokers on the board count as cards.
-- Playing a rank card onto a Joker takes the Joker into your hand, draws nothing, scores 0 (1 is a setting).
-- Trade (1 point in Update 45, 2 in the tournament rules) and redraw only when you have no legal play.
+- A single-card trade costs 1 point, and needs at least that many points: none at 0 points, never a negative score.
+- You may trade with a playable hand. Every card held at the start of the turn can be traded once, one at a time.
+- A card drawn this turn can't be traded ("Cards drawn this turn may not be discarded") but can be played straight away.
+- A hand can hold 3 or more Jokers.
+
+**Not confirmed yet** (settings under *Rules*; defaults marked "assumed"):
+- Single trades: limited to 4 per turn only (default), or also per match (enter trades left).
+- Trade All & End Turn: cost (default 0), whether it is allowed at 0 points, whether it is allowed after single trades (assumed yes, when you have no play).
+- Card onto a Joker: takes the Joker into your hand, draws nothing, scores 0 (1 is a setting); any board Joker can be taken.
+- Deck: 4 of each rank and 4 Jokers (both settings). Discarded cards leave the game (default) or go back into the deck.
+- With no play you may end your turn for free; two ends in a row, or all 13 slots filled, end the match.
+
+## How it decides
+- Expectimax search: every unknown draw is averaged by its exact odds (cards not on the board, in either hand, or in the discards), and the House picks the reply that is worst for you (or the most points now, a setting).
+- A trade is valued by averaging every card you could draw and what you would do next with it (play it, or trade again after a miss), against its point cost. After a real trade the page re-solves with the card you drew, which it marks as drawn this turn.
+- Where the look-ahead stops, the lead (plus 3 per Joker held) becomes a win chance using the spread of final results in 300,000 simulated games (`tests/calibrate.js`). When the look-ahead reaches the end of the game the chance is exact. A tie counts half (or as a loss, a setting). *Biggest points lead* is still available.
+- The look-ahead deepens in steps (2, 4, 6 plays) in the background and shows its answer after each step. Every play is searched to the same depth; trades well behind after a shorter look are not searched deeper (shown faded). Inside the look-ahead a side with no play trades one card if it can, else ends its turn; further trades and Trade All are weighed at the current turn only.
+- Limits: the win chance is a model estimate, not a guarantee; the House's real decision rules are unknown.
 
 ## Reading the game screen
 The page can read the board, both hands and whose turn it is straight from Warframe, in your browser:
@@ -22,9 +39,9 @@ Rank shapes are matched against examples. If a card shows red with a "?", tap it
 
 Any window size or shape works: the page finds the row of 13 slots wherever it is in the picture and at whatever size, then reads everything else from there. So a small window, 4:3 or ultrawide with black bars, or sharing your whole screen with Warframe in a corner all work. Tested from an 1100-px-wide window up to 3440×1440. If it can't find the table, it says so and leaves your board alone.
 
-Scores are not read yet; enter them by hand if you want the edge to show the real totals.
+Scores are not read yet; enter them by hand. They matter: they decide whether you can trade and how safe a lead is.
 
 ## Develop
-No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` (checks the engine against an independent brute-force solver).
+No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` checks the engine against an independent brute-force solver (plays, single trades, ending the turn, Trade All) and the trading rules. `node tests/calibrate.js` re-measures the win-chance table.
 
 Not affiliated with or endorsed by Digital Extremes. Warframe and Portau belong to Digital Extremes.
