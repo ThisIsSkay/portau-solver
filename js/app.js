@@ -191,7 +191,8 @@ $('dp').onchange=e=>{S.dp=+e.target.value;render()};
 $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
-window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
+window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
+  if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screenconst old=S.h.map(h=>h.slice());
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
   for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}

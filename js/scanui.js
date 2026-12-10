@@ -6,7 +6,7 @@ let mine=[];try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x
 const lib=()=>PORTAU_TEMPLATES.glyphs.concat(mine);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}};
 const R=PortauScan.RANKS;
-let last=null,lastFrame=null,stream=null,timer=null,video=null,lastSig='',stableSig='',stableN=0,pip=null;
+let applied=null,last=null,lastFrame=null,stream=null,timer=null,video=null,lastSig='',stableSig='',stableN=0,pip=null;
 const msg=t=>{$('scMsg').textContent=t};
 function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
   // preview with boxes
@@ -31,21 +31,44 @@ function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
   return unknown}
 // conf for the match log: sure / unsure (accepted, but close to another rank) / unknown
 const confOf=b=>b.cl.rank==null?'unknown':b.cl.stack||(b.cl.d<0.18&&b.cl.margin>0.08)?'sure':'unsure';
-function applyRead(r,src,corrected){const clean={board:r.board,hands:r.hands.map(h=>h.filter(v=>v!=null)),turn:r.turn};
-  const cards=[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty).map(b=>({r:b.cl.rank,conf:corrected&&corrected.p===p&&corrected.r===b.cl.rank?'hand':confOf(b)})));
-  window.PortauApp.apply(clean,{src,cards,canvas:lastFrame&&lastFrame.canvas,corrected})}
+const confs=r=>[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty).map(confOf));
+const scoreVals=r=>r.scores?[r.scores.you,r.scores.house].map(x=>x&&x.value!=null?x.value:null):[null,null];
+function applyRead(r,src,corrected){const conf=r.conf||confs(r);
+  const clean={board:r.board,hands:r.hands.map(h=>h.filter(v=>v!=null)),turn:r.turn,scores:scoreVals(r)};
+  const cards=[0,1].map(p=>r.hands[p].map((v,i)=>({r:v,conf:v==null?'unknown':corrected&&corrected.p===p&&corrected.r===v?'hand':conf[p][i]})));
+  applied={board:r.board.slice(),hands:r.hands.map(h=>h.slice()),turn:r.turn,scores:clean.scores};
+  window.PortauApp.apply(clean,{src,cards,canvas:lastFrame&&lastFrame.canvas,corrected,scoreRead:clean.scores.map(v=>v!=null)})}
+// Live reads flicker: a card can drop to "?" or briefly look like another rank. While the board and the turn stay the
+// same, a hand can only change by a trade, and a trade costs a point. So: a "?" keeps the card last read in that hand,
+// and a hand that changes while that player's score (read from the screen) stays the same is a misread and is ignored.
+function scoreMsg(r){const v=scoreVals(r);if(v[0]!=null&&v[1]!=null)return `Scores read: you ${v[0]}, House ${v[1]}.`;
+  return `${v[0]==null&&v[1]==null?'Scores':v[0]==null?'Your score':"The House's score"} could not be read: check ${v[0]==null&&v[1]==null?'them':'it'} below, since scores decide trades and the win chance.`}
+function stabilise(r){const a=applied;if(!a||a.turn!==r.turn||a.board.join()!==r.board.join())return {r,held:0};
+  const sc=scoreVals(r),conf=confs(r);let held=0;const hands=[];
+  for(const p of [0,1]){const now=r.hands[p],was=a.hands[p];
+    const same=(x,y)=>{const A=x.filter(v=>v!=null).sort().join(),B=y.filter(v=>v!=null).sort().join();return A===B};
+    if(sc[p]!=null&&a.scores[p]===sc[p]&&!same(now,was)&&now.filter(v=>v!=null).length<=was.filter(v=>v!=null).length+(now.length>was.length?1:0)){
+      // no point paid: keep the earlier hand (cards the earlier read did not know are taken from this read)
+      const keep=was.slice(),miss=now.filter(v=>v!=null);for(const v of keep)if(v!=null){const k=miss.indexOf(v);if(k>=0)miss.splice(k,1)}
+      for(let i=0;i<keep.length;i++)if(keep[i]==null&&miss.length)keep[i]=miss.shift();
+      if(!same(keep,now))held++;hands.push(keep);conf[p]=keep.map(()=>'sure');continue}
+    // fill "?" from cards of the earlier read that are missing now
+    const pool=was.filter(v=>v!=null);for(const v of now)if(v!=null){const k=pool.indexOf(v);if(k>=0)pool.splice(k,1)}
+    hands.push(now.map((v,i)=>{if(v==null&&pool.length){held++;conf[p][i]='sure';return pool.shift()}return v}))}
+  return {r:{...r,hands,conf},held}}
 function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could not read that image.');return}
   const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text,auto&&last?last.pose:null);
   if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
   const unknown=show(f,r);
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
-  if(!auto){applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} Scores are not read from the screen: check them, since they decide whether trades are allowed.`);return}
+  if(!auto){applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} ${scoreMsg(r)}`);return}
   // live: apply once the same reading is seen twice in a row and it changed
   const sig=JSON.stringify([r.board,r.hands,r.turn]);
   if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
   // the board and turn are always applied, so a card that is not recognised never leaves an old board on screen
-  if(stableN===2&&sig!==lastSig){lastSig=sig;applyRead(r,'scan-live');
-    msg(unknown?`Live: ${unknown} card${unknown>1?'s':''} in hand not recognised and left out of the advice. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}.`)}}
+  if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(r);applyRead(st.r,'scan-live');
+    const unk2=st.r.hands.flat().filter(v=>v==null).length;
+    msg(unk2?`Live: ${unk2} card${unk2>1?'s':''} in hand not recognised and left out of the advice. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}. ${scoreMsg(st.r)}`)}}
 function teach(b){const box=$('scPick');box.hidden=false;
   const opts=b.kind==='slot'?[[b.i,'Card ('+R[b.i]+')'],[13,'Joker']]:R.map((r,i)=>[i,i===13?'JKR':r]);
   box.innerHTML=`<b>${b.kind==='slot'?'Board slot '+R[b.i]:(b.p===0?'Your':"House's")+' card'}: what is it?</b><div class="pick">${opts.map(([v,l])=>`<button data-r="${v}">${l}</button>`).join('')}<button data-r="x">Cancel</button></div>`;
@@ -80,4 +103,5 @@ if('documentPictureInPicture' in window){$('scPip').hidden=false;
     pip.addEventListener('pagehide',()=>{mo.disconnect();pip=null})}}
 $('scExport').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(mine));msg(`Copied ${mine.length} learned shapes.`)}catch(e){msg('Copy was blocked by the browser.')}};
 $('scForget').onclick=()=>{mine=[];save();msg('Forgot the shapes learned in this browser.');if(lastFrame)show(lastFrame,PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text))};
+window.PortauScanUI={stabilise:r=>stabilise(r),setApplied:a=>{applied=a}};   // for tests
 }
