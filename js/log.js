@@ -85,7 +85,7 @@ function check(prev,cur,set){
   if(placed.length===1&&cur.sc[0]===prev.sc[0]&&cur.sc[1]===prev.sc[1])notes.push('Scores unchanged after a play (not updated yet?)');
   if(cur.turn!==prev.turn)events.push(`Turn: ${who(cur.turn)}`);
   return {probs,notes,events}}
-function settingsOf(S){return {tc:S.tc,ac:S.ac,az:S.az,rc:S.rc,cap:S.cap,cr:S.cr,cj:S.cj,ob:S.ob,dp:S.dp,hm:S.hm,dn:S.dn,tl:S.tl}}
+function settingsOf(S){return {tc:S.tc,ac:S.ac,az:S.az,endRule:S.endRule,rc:S.rc,cap:S.cap,cr:S.cr,cj:S.cj,ob:S.ob,dp:S.dp,hm:S.hm,dn:S.dn,tl:S.tl}}
 function add(S,src,meta){
   const prev=last(),h=handsOf(S,src,meta,prev);
   let m=match();
@@ -97,7 +97,7 @@ function add(S,src,meta){
   if(meta&&meta.action)e.action=meta.action;
   const c=check(prev,e,set);e.events=c.events;e.problems=c.probs;e.notes=c.notes;
   if(src==='new-game')e.events.push('New game pressed');
-  if(S.b.every(x=>x)||S.ps>=2)e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
+  if(PortauEngine.finished({b:S.b,passes:S.ps},S))e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
   if(lastAdvice&&lastAdvice.sig===e.sig)e.advice=lastAdvice.info;
   if(e.problems.length&&meta&&meta.canvas){try{const cv=meta.canvas,w=Math.min(640,cv.width),k=w/cv.width,t=document.createElement('canvas');
       t.width=w;t.height=Math.round(cv.height*k);t.getContext('2d').drawImage(cv,0,0,t.width,t.height);

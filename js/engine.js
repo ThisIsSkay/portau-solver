@@ -81,7 +81,7 @@ function leaf(st,p,opt){
 const keyOf=(st,p,d)=>st.b.join('')+'|'+st.h[0].join(',')+'|'+st.h[1].join(',')+'|'+st.sc+'|'+st.pd+'|'+st.dk.join(',')+'|'+st.dn+'|'+st.passes+'|'+(st.tl||'')+'|'+p+d;
 function val(st,p,d,a,b,opt){
   if((++PE.nodes&1023)===0&&Date.now()>PE.deadline)throw 'budget';
-  if(full(st.b)||st.passes>=2)return term(st,opt);            // game over: no Joker credit
+  if(finished(st,opt))return term(st,opt);            // game over: no Joker credit
   if(d===0)return leaf(st,p,opt);
   if(a===-Infinity&&b===Infinity&&PE.memo&&d>=2){const k=keyOf(st,p,d);let v=PE.memo.get(k);
     if(v===undefined){v=val0(st,p,d,a,b,opt);if(PE.memo.size>1500000)PE.memo.clear();PE.memo.set(k,v)}return v}
@@ -124,7 +124,7 @@ function tradeChoices(st){const el=st.el||st.h[0],o=[];let dead=-1;
 // Value of one single trade of card c: average over the draw of the best thing to do next, this same turn.
 function tradeValue(st,c,d,level,opt){const s1=discard(st,0,c,opt),tot=deckTot(s1);let v=0,hit=0;
   for(const [t,n] of outcomes(s1)){const s2=take(s1,0,t);
-    if(live(s2.b,t))hit+=n/tot;
+    if(t===J?!full(s2.b):live(s2.b,t))hit+=n/tot;
     v+=n/tot*bestNext(s2,d,level+1,opt)}
   return {v,hit}}
 // Best value of player 0's next step after a trade inside the search (only the maximum is needed, so later
@@ -152,19 +152,19 @@ function allValue(st,d,opt){
 // All options for player 0 at this point of its turn. level = single trades already made inside the search;
 // opt.tradeDepth caps them (the user's real trades are not counted: the page re-solves after each one).
 // only: optional Set of option keys to evaluate (the page deepens only options still close to the best).
-const finished=st=>full(st.b)||st.passes>=2;
-function optionKeys(st,opt){if(finished(st))return [];const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
+function finished(st,opt){return (opt.endRule!=='passes'&&full(st.b))||(opt.endRule!=='board'&&st.passes>=2)}
+function optionKeys(st,opt){if(finished(st,opt))return [];const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
   if(opt.tradeDepth>0&&canTrade(st,0,opt))for(const c of tradeChoices(st))k.push('t'+(live(st.b,c)?c:'d'));
   if(!ms.length){k.push('end');if(canTradeAll(st,0,opt))k.push('all')}return k}
-function turnOptions(st,d,level,opt,only){if(finished(st))return [];const out=[],ms=movesFor(st.b,st.h[0],opt.cap),want=k=>!only||only.has(k);
+function turnOptions(st,d,level,opt,only){if(finished(st,opt))return [];const out=[],ms=movesFor(st.b,st.h[0],opt.cap),want=k=>!only||only.has(k);
   for(const m of ms){const key='p'+m.c+'_'+m.s;if(want(key))out.push({type:'play',key,m,v:V(apply(st,0,m),1,d-1,opt)})}
   if(level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st)){const key='t'+(live(st.b,c)?c:'d');
     if(want(key))out.push({type:'trade',key,c,dead:!live(st.b,c),...tradeValue(st,c,d,level,opt)})}
-  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt),endsGame:st.passes>=1});
+  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt),endsGame:opt.endRule!=='board'&&st.passes>=1});
     if(want('all')&&canTradeAll(st,0,opt))out.push({type:'all',key:'all',...allValue(st,d,opt)})}
   return out}
 // Root entry. A draw the other side still owes happened before this turn: average over it first.
-function rootOptions(st,d,opt,only){const fresh=!PE.memo;if(fresh)PE.memo=new Map();
+function rootOptions(st,d,opt,only){if(finished(st,opt))return [];const fresh=!PE.memo;if(fresh)PE.memo=new Map();
   try{return rootOptions0(st,d,opt,only)}finally{if(fresh)PE.memo=null}}
 function rootOptions0(st,d,opt,only){
   if(st.pd[1]&&deckTot(st)){const tot=deckTot(st),acc=new Map();
@@ -184,8 +184,8 @@ function solve(st,opt,depths,margin,budget,progress){const t0=Date.now(),byKey=n
   finally{PE.deadline=Infinity}
   return {res:[...byKey.values()],used}}
 // Kept for callers that only want plays.
-function rootMoves(st,d,opt){if(finished(st))return [];return movesFor(st.b,st.h[0],opt.cap).map(m=>({m,v:V(apply(st,0,m),1,d-1,opt)}))}
-return {J,PE,CAL,optionKeys,solve,slotPts,movesFor,apply,val,V,deckFrom,rootMoves,rootOptions,turnOptions,
+function rootMoves(st,d,opt){if(finished(st,opt))return [];return movesFor(st.b,st.h[0],opt.cap).map(m=>({m,v:V(apply(st,0,m),1,d-1,opt)}))}
+return {J,PE,CAL,finished,optionKeys,solve,slotPts,movesFor,apply,val,V,deckFrom,rootMoves,rootOptions,turnOptions,
   outcomes,leaf,term,full,empties,canTrade,canTradeAll,discard,take,drawOne,tradeChoices,deckTot,Phi};
 }
 const PortauEngine=createPortauEngine();

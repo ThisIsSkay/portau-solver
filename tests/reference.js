@@ -19,7 +19,7 @@ function leaf(s,p,o){const x=s.sc[0]-s.sc[1]+o.jb*(s.h[0][J]-s.h[1][J]);if(o.obj
   const e=s.b.filter(v=>!v).length,z=x+(p===0?1:-1)*CAL.mu[e],sd=CAL.sd[e],lo=Phi((z-0.5)/sd),hi=Phi((z+0.5)/sd);return lo+o.tie*(hi-lo)}
 const pick=p=>p===0?Math.max:Math.min;
 const ev=(list,f)=>list.reduce((a,[pr,n])=>a+pr*f(n),0);
-function value(s,p,d,o){if(s.b.every(x=>x)||s.passes>=2)return term(s,o);
+function value(s,p,d,o){if((o.endRule!=='passes'&&s.b.every(x=>x))||(o.endRule!=='board'&&s.passes>=2))return term(s,o);
   if(d===0)return leaf(s,p,o);
   const ms=legal(s.b,s.h[p],o.cap);
   const pass=n=>{const c=structuredClone(n);c.passes++;return value(c,1-p,d-1,o)};
@@ -48,7 +48,8 @@ function options(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
       out.all=ev(layer,n=>{n.passes=0;return value(n,1,d-1,o)})}}
   return out}
 // Root: a draw the House still owes is resolved first.
-function rootOptions(s,d,o){if(s.pd[1]){const base=structuredClone(s);base.pd=[0,0];const acc={};
+function rootOptions(s,d,o){if((o.endRule!=='passes'&&s.b.every(Boolean))||(o.endRule!=='board'&&s.passes>=2))return {};
+  if(s.pd[1]){const base=structuredClone(s);base.pd=[0,0];const acc={};
     for(const [pr,n] of draws(base,1)){const r=options(n,d,0,o);for(const k in r)acc[k]=(acc[k]||0)+pr*r[k]}return acc}
   return options(s,d,0,o)}
 module.exports={value,legal,play,draws,options,rootOptions};

@@ -157,7 +157,7 @@ class BrowserTests(unittest.TestCase):
 
     def test_settings(self):
         self.fixture()
-        selectors = {'tc':'2','az':'0','ac':'2','rc':'1','cr':'3','cj':'7','cp':'1','hm':'greedy',
+        selectors = {'tc':'2','az':'0','endRule':'passes','ac':'2','rc':'1','cr':'3','cj':'7','cp':'1','hm':'greedy',
                      'dp':'6','ob':'win0','tl0':'3','tl1':'2','dn':'8'}
         for name, v in selectors.items():
             before=self.state()

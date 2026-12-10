@@ -4,7 +4,7 @@ const KEY='portau_state_v1',BUDGET=2500;   // ms for deeper look-ahead after the
 // fr: cards drawn this turn by trading (per player; can be played, not traded). pf/pfN: the next pfN cards added to
 // hand pf are such cards. tl: single trades left this match per player (null = no limit). disc: discarded cards.
 const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn:0,tc:1,dp:4,hm:'best',cap:0,dn:null,ps:0,
-  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),owed:[0,0],ob:'win',az:1,ac:0,rc:0,cr:4,cj:4};
+  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),owed:[0,0],ob:'win',endRule:'either',az:1,ac:0,rc:0,cr:4,cj:4};
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
 let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
@@ -23,11 +23,11 @@ const sg=x=>{const r=Math.round(x*10)/10;return (r>0?'+':r<0?'−':'±')+Math.ab
 const pc=x=>Math.round(x*100)+'%';
 const cls=x=>x>=0.05?'pos':x<=-0.05?'neg':'';
 const mvText=m=>m.cap?`${R[m.c]} onto the Joker at ${R[m.s]}`:m.c===13?`Joker at ${R[m.s]}`:`${R[m.c]} at ${R[m.s]}`;
-const over=()=>S.b.every(x=>x)||S.ps>=2;
+const over=()=>PortauEngine.finished({b:S.b,passes:S.ps},S);
 const comp=()=>({copies:S.cr,jokers:S.cj});
 const limit=r=>r===13?S.cj:S.cr;
 const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?0:0.5,
-  tc:S.tc,recycle:!!S.rc,allCost:S.ac,allowAllAtZero:!!S.az,tradeDepth:2});
+  tc:S.tc,endRule:S.endRule,recycle:!!S.rc,allCost:S.ac,allowAllAtZero:!!S.az,tradeDepth:2});
 // Cards seen: board, both hands, and discards that left the game.
 function seen(){const c=counts([...S.h[0],...S.h[1]]);S.b.forEach((x,i)=>{if(x===1)c[i]++;if(x===2)c[13]++});
   if(!S.rc)for(let i=0;i<14;i++)c[i]+=S.disc[i];return c}
@@ -37,7 +37,7 @@ function resetTurn(){S.fr=[[],[]];S.pf=-1;S.pfN=0}
 function baseState(view){// engine's player 0 is always the side to move
   const h0=counts(S.h[0]),h1=counts(S.h[1]),tl=S.tl.map(x=>x==null?Infinity:x);
   let st={b:S.b.slice(),h:[h0,h1],sc:S.sc.slice(),pd:[0,0],dk:deckFrom(S.b,h0,h1,comp(),S.rc?null:S.disc),
-    dn:S.dn==null?Infinity:S.dn,passes:S.ps>=1?1:0,el:eligible(view),tl};
+    dn:S.dn==null?Infinity:S.dn,passes:S.ps,el:eligible(view),tl};
   if(view===1)st={...st,h:[h1,h0],sc:[S.sc[1],S.sc[0]],tl:[tl[1],tl[0]]};
   const owed=Math.min(S.owed[1-view],4-sum(st.h[1]),sum(st.dk));
   if(owed){st.pd[1]=owed;st.dn+=owed}
@@ -67,7 +67,7 @@ function render(){save();
   const me=S.turn===0;
   $('tMe').setAttribute('aria-pressed',!S.unknownTurn&&me);$('tHouse').setAttribute('aria-pressed',!S.unknownTurn&&!me);
   $('s0').value=S.sc[0];$('s1').value=S.sc[1];$('tc').value=S.tc;$('dp').value=S.dp;$('hm').value=S.hm;$('cp').value=S.cap;$('dn').value=S.dn==null?'':S.dn;
-  $('ob').value=S.ob;$('ac').value=S.ac;$('az').value=S.az;$('rc').value=S.rc;$('cr').value=S.cr;$('cj').value=S.cj;
+  $('endRule').value=S.endRule;$('ob').value=S.ob;$('ac').value=S.ac;$('az').value=S.az;$('rc').value=S.rc;$('cr').value=S.cr;$('cj').value=S.cj;
   $('tl0').value=S.tl[0]==null?'':S.tl[0];$('tl1').value=S.tl[1]==null?'':S.tl[1];
   const sn=seen();
   for(const p of [0,1]){const hand=S.h[p],fr=S.fr[p].slice();
@@ -87,7 +87,7 @@ function optText(x,me){
   if(x.type==='end')return 'End turn';return 'Trade All & End Turn'}
 function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
-  if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">${S.ps>=2?'Both sides ended their turn in a row.':'All 13 slots are filled.'}</div>`;
+  if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">${S.endRule!=='board'&&S.ps>=2?'Both sides ended their turn in a row.':'All 13 slots are filled.'}</div>`;
     $('out').innerHTML='<p class="note">Press New game to start again.</p>';$('mvTitle').textContent='Game over';$('verdict').classList.remove('busy');return}
   if(S.unknownTurn){$('verdict').textContent='Choose whose turn it is.';$('verdict').classList.remove('busy');return}
   const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1];
@@ -183,7 +183,7 @@ $('tMe').onclick=()=>selectTurn(0);
 $('tHouse').onclick=()=>selectTurn(1);
 $('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
 $('reset').onclick=()=>{push();logSrc='new-game';S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],owed:[0,0],
-  tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,az:S.az,rc:S.rc,cr:S.cr,cj:S.cj};render()};
+  tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,endRule:S.endRule,ac:S.ac,az:S.az,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
 $('s0').onchange=e=>{push();S.sc[0]=num(e.target.value,0);render()};
@@ -192,6 +192,7 @@ $('tl0').onchange=e=>{push();S.tl[0]=optNum(e.target.value);render()};
 $('tl1').onchange=e=>{push();S.tl[1]=optNum(e.target.value);render()};
 $('dn').onchange=e=>{push();S.dn=e.target.value===''?null:num(e.target.value,0,99);render()};
 $('tc').onchange=e=>{push();S.tc=+e.target.value;render()};
+$('endRule').onchange=e=>{push();S.endRule=e.target.value;render()};
 $('az').onchange=e=>{push();S.az=+e.target.value;render()};
 $('ac').onchange=e=>{push();S.ac=+e.target.value;render()};
 $('rc').onchange=e=>{push();S.rc=+e.target.value;render()};

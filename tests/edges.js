@@ -57,3 +57,13 @@ const late = {b:lateBoard, h:lateHands, dk:lastTwo, dn:2, pd:[0,0], sc:[5,0], tl
 const win = {...options,obj:'win',jb:3,tradeDepth:0};
 const reference = require('./reference').rootOptions(late,1,win);
 assert(Math.abs(engine.rootOptions(late,1,win)[0].v-reference.p0_0)<1e-12);
+const fullWithJoker = {...funded, b:Array(13).fill(1)};
+fullWithJoker.b[5] = 2;
+for (const endRule of ['either','board','passes']) {
+  const rule = {...options,endRule};
+  assert.equal(engine.optionKeys(fullWithJoker,rule).includes('p5_5'),endRule==='passes');
+  assert.equal(engine.rootMoves({...funded,passes:2},1,rule).length>0,endRule==='board');
+  const stuck = {...funded,h:[zero(),zero()],dn:0,passes:1};
+  const end = engine.rootOptions(stuck,1,rule).find(o=>o.key==='end');
+  assert.equal(end.endsGame,endRule!=='board');
+}
