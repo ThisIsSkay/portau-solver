@@ -2,7 +2,14 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Portau Solver</title>
 <meta name="description" content="Fan-made move solver for Portau, the 13-slot card minigame in Warframe. Enter the board and both hands; it ranks every play with a look-ahead.">
-<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<script>
+if(location.protocol==='https:'&&navigator.onLine){
+  const fonts=document.createElement('link');
+  fonts.rel='stylesheet';
+  fonts.href='https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Inter:wght@400;600&display=swap';
+  document.head.append(fonts);
+}
+</script>
 <link rel="stylesheet" href="css/style.css">
 </head><body>
 <section class="band felt"><div class="wrap">

@@ -10,6 +10,8 @@
 // scores); cards drawn this turn can't be traded (confirmed) but can be played (confirmed); trading is allowed with a
 // playable hand (confirmed). Unverified, configurable: allCost (Trade All & End Turn), recycle (discards go back into
 // the deck), match trade limit (tl), cap (points for a card onto a Joker), deck make-up (deckFrom).
+// A self-contained factory also lets file:// pages run this same search in a Blob worker.
+function createPortauEngine(){
 const J=13;
 const PE={nodes:0,deadline:Infinity};
 // Leaf calibration for the 'win' objective: final lead minus the leaf's lead estimate, from the side to move,
@@ -161,14 +163,19 @@ function rootOptions0(st,d,opt,only){
 // Progressive deepening with a time budget (ms, counted after the first depth). Every option is valued at the first
 // depth; each deeper pass re-values every play, and other options only while within `margin` of the best, so the options compared at
 // the final depth were all searched equally deep. Options dropped earlier keep their shallower value (depth says which).
-function solve(st,opt,depths,margin,budget){const t0=Date.now(),byKey=new Map();let active=null,used=0;
+function solve(st,opt,depths,margin,budget,progress){const t0=Date.now(),byKey=new Map();let active=null,used=0;
   try{for(const d of depths){PE.deadline=used?t0+budget:Infinity;PE.nodes=0;
       let r;try{r=rootOptions(st,d,opt,active)}catch(e){if(e!=='budget')throw e;break}
       for(const o of r)byKey.set(o.key,{...o,depth:d});used=d;
-      const best=Math.max(...r.map(o=>o.v));active=new Set(r.filter(o=>o.type==='play'||o.v>=best-margin).map(o=>o.key))}}
+      if(progress)progress([...byKey.values()],used);
+      const best=Math.max(...r.map(o=>o.v));active=d===1?null:new Set(r.filter(o=>o.type==='play'||o.v>=best-margin).map(o=>o.key))}}
   finally{PE.deadline=Infinity}
   return {res:[...byKey.values()],used}}
 // Kept for callers that only want plays.
 function rootMoves(st,d,opt){if(finished(st))return [];return movesFor(st.b,st.h[0],opt.cap).map(m=>({m,v:V(apply(st,0,m),1,d-1,opt)}))}
-if(typeof module!=='undefined')module.exports={J,PE,CAL,optionKeys,solve,slotPts,movesFor,apply,val,V,deckFrom,rootMoves,rootOptions,turnOptions,
+return {J,PE,CAL,optionKeys,solve,slotPts,movesFor,apply,val,V,deckFrom,rootMoves,rootOptions,turnOptions,
   outcomes,leaf,term,full,empties,canTrade,canTradeAll,discard,take,drawOne,tradeChoices,deckTot,Phi};
+}
+const PortauEngine=createPortauEngine();
+const {slotPts,movesFor,apply,deckFrom}=PortauEngine;
+if(typeof module!=='undefined')module.exports=PortauEngine;

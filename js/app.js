@@ -49,7 +49,18 @@ function drawRail(best){
 function pickers(id,attrs,off){const el=$(id);
   if(el.children.length!==14)el.innerHTML=R.map((r,i)=>`<button ${attrs(i)}>${i===13?'JKR':r}</button>`).join('');
   [...el.children].forEach((b,i)=>{b.disabled=off(i)})}
+// Blob workers work from both a downloaded ZIP and GitHub Pages.
+function searchInWorker({data:{st,opt,depths,budget}}){
+  const result=createPortauEngine().solve(st,opt,depths,opt.obj==='win'?0.1:4,budget,
+    (res,used)=>{if(used>=2)self.postMessage({res,used,done:false})});
+  self.postMessage({...result,done:true});
+}
+const workerURL=URL.createObjectURL(new Blob([createPortauEngine.toString(),'\nself.onmessage=',searchInWorker.toString()],{type:'text/javascript'}));
+let searchWorker=null;
 function render(){save();
+  if(searchWorker){searchWorker.terminate();searchWorker=null}
+  lastRes=[];
+  $('out').replaceChildren();
   if(window.PortauLog)PortauLog.state(S,logSrc||'manual',logMeta);logSrc=null;logMeta=null;
   const me=S.turn===0;
   $('tMe').setAttribute('aria-pressed',me);$('tHouse').setAttribute('aria-pressed',!me);
@@ -66,8 +77,7 @@ function render(){save();
   $('dc').innerHTML=S.disc.flatMap((n,r)=>Array(n).fill(r)).map(r=>`<button class="chip${r===13?' jk':''}" data-dc="${r}" aria-label="Remove discarded ${R[r]}">${r===13?'JKR':R[r]}</button>`).join('');
   pickers('pd',i=>`data-adddc="${i}"`,i=>sn[i]>=limit(i));
   drawRail(null);
-  // Keep the previous answer (dimmed) until the new one is ready, so the page below doesn't jump.
-  if(!$('verdict').innerHTML)$('verdict').innerHTML='<div class="why">Working it out…</div>';$('verdict').classList.add('busy');
+  $('verdict').innerHTML='<div class="why">Working it out…</div>';$('verdict').classList.add('busy');
   const my=++token;setTimeout(()=>{if(my===token)analyse()},0)}
 function optText(x,me){
   if(x.type==='play')return mvText(x.m);
@@ -83,26 +93,14 @@ function analyse(){
   const warn=(hs<4&&deckLeft?`<div class="warn">${me?'Your':"The House's"} hand shows ${hs} card${hs===1?'':'s'}. Add the card just drawn for an exact answer.</div>`:'')+
     (os<4&&deckLeft?`<div class="warn">${me?"The House's":'Your'} hand shows ${os} card${os===1?'':'s'}. Add its new card too; until then the solver averages over what it might be.</div>`:'')+
     (over4.length?`<div class="warn">More ${over4.join(', ')} entered than the deck holds (${S.cr} per rank, ${S.cj} Jokers). Check the cards, the discards, or the deck settings under Rules.</div>`:'');
-  // Search in small steps (one option at a time) so the page stays responsive; a newer edit cancels this one.
-  // Every option is valued at the first depth; deeper passes re-value every play, and other options only while
-  // within a margin of the best. Answers are shown after each finished depth.
-  const my=token,depths=[2,4,6].filter(d=>d<=S.dp),t0=Date.now(),byKey=new Map();let active=null,di=0,used=0;
-  PE.memo=new Map();
-  const finish=()=>{PE.memo=null;PE.deadline=Infinity;if(used)show([...byKey.values()],used,true)};
-  const stepDepth=()=>{if(my!==token){PE.memo=null;return}if(di>=depths.length)return finish();
-    const d=depths[di],keys=active?[...active]:optionKeys(st,opt),got=[];let ki=0;
-    const stepOpt=()=>{if(my!==token){PE.memo=null;return}
-      PE.deadline=used?t0+BUDGET:Infinity;PE.nodes=0;
-      try{got.push(...rootOptions(st,d,opt,new Set([keys[ki]])))}catch(e){if(e!=='budget')throw e;return finish()}
-      PE.deadline=Infinity;
-      if(++ki<keys.length)return void setTimeout(stepOpt,0);
-      for(const o of got)byKey.set(o.key,{...o,depth:d});used=d;di++;
-      const best=Math.max(...got.map(o=>o.v)),margin=win?0.1:4;
-      active=new Set(got.filter(o=>o.type==='play'||o.v>=best-margin).map(o=>o.key));
-      if(di<depths.length)show([...byKey.values()],used,false);
-      setTimeout(stepDepth,0)};
-    stepOpt()};
-  stepDepth();
+  const my=token;
+  searchWorker=new Worker(workerURL);
+  searchWorker.onmessage=({data})=>{
+    if(my!==token)return;
+    show(data.res,data.used,data.done);
+    if(data.done){searchWorker.terminate();searchWorker=null}
+  };
+  searchWorker.postMessage({st,opt,depths:[1,2,4,6].filter(d=>d<=S.dp),budget:BUDGET});
   function show(raw,used,done){
   const res=raw.map(r=>({...r,edge:r.v-diff,hn:r.type==='play'?movesFor(apply(st,0,r.m).b,st.h[1],S.cap)[0]||null:null}));
   const greedySort=!me&&S.hm==='greedy';
@@ -158,9 +156,9 @@ function doOption0(x){const p=S.turn;
     if(S.dn!=null)S.dn=Math.max(0,S.dn+(S.rc?n:0)-4);S.ps=0;resetTurn();S.turn=1-p}
   render()}
 function addCard(p,r){if(S.h[p].length>=4||seen()[r]>=limit(r))return;push();S.h[p].push(r);S.h[p].sort((a,b)=>a-b);
-  if(S.pf===p&&S.pfN>0){S.fr[p].push(r);S.pfN--}render()}
+  if(S.pf===p&&S.pfN>0){S.fr[p].push(r);S.pfN--}logMeta={handEdit:true};render()}
 function removeCard(p,i){push();const r=S.h[p][i];S.h[p].splice(i,1);
-  const left=S.h[p].filter(x=>x===r).length,fr=S.fr[p];while(fr.filter(x=>x===r).length>left)fr.splice(fr.indexOf(r),1);render()}
+  const left=S.h[p].filter(x=>x===r).length,fr=S.fr[p];while(fr.filter(x=>x===r).length>left)fr.splice(fr.indexOf(r),1);logMeta={handEdit:true};render()}
 document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||t.disabled)return;const d=t.dataset;
   if(d.slot!==undefined){push();S.b[+d.slot]=(S.b[+d.slot]+1)%3;render()}
   else if(d.add!==undefined)addCard(+d.add,+d.r);
@@ -171,7 +169,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||
 $('tMe').onclick=()=>{if(S.turn!==0){S.turn=0;resetTurn();render()}};
 $('tHouse').onclick=()=>{if(S.turn!==1){S.turn=1;resetTurn();render()}};
 $('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
-$('reset').onclick=()=>{push();if(window.PortauLog)PortauLog.newMatch();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
+$('reset').onclick=()=>{push();logSrc='new-game';S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
