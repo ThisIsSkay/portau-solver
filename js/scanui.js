@@ -1,8 +1,8 @@
 // Screen-reading panel: upload, paste, live window capture, pop-out answer, teach-by-tapping.
 {
 const $=id=>document.getElementById(id);
-const KEY='portau_glyphs_v1';
-let mine=[];try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))mine=x.filter(t=>t&&Array.isArray(t.v)&&t.v.length===192&&Number.isInteger(t.r))}catch(e){}
+const KEY='portau_glyphs_v2';   // v1 shapes used an older fingerprint and are not reused
+let mine=[];try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))mine=x.filter(t=>t&&Array.isArray(t.v)&&t.v.length===320&&Number.isInteger(t.r))}catch(e){}
 const lib=()=>PORTAU_TEMPLATES.glyphs.concat(mine);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}};
 const R=PortauScan.RANKS;
