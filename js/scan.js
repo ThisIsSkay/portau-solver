@@ -58,9 +58,18 @@ function glyph(f,cx,cy,w,h,win){
       if(x===0||y===0||x===GWd-1||y===GHt-1)c.edge=true;
       for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=GWd||ny>=GHt)continue;const k=ny*GWd+nx;if(strong[k]&&lab[k]<0){lab[k]=id;q.push(k)}}}
     comps.push(c)}
+  comps=comps.filter(c=>!c.edge);
+  // When the game is drawn small the rank and the suit mark below it blur into one piece: cut it at its narrowest row.
+  const minH0=h*0.09/s,maxH0=h*0.2/s;
+  comps=comps.flatMap(c=>{const ch=c.y1-c.y0+1;if(ch<=maxH0||ch>maxH0*2.4)return [c];const id=c.ids[0];
+    const cnt=[];for(let y=c.y0;y<=c.y1;y++){let n=0;for(let x=c.x0;x<=c.x1;x++)if(lab[y*GWd+x]===id)n++;cnt.push(n)}
+    let cut=-1,lo=1e9;for(let y=Math.ceil(minH0);y<Math.min(ch-1,Math.floor(maxH0)+1);y++)if(cnt[y]<lo){lo=cnt[y];cut=y}
+    if(cut<0||lo>Math.max(2,(c.x1-c.x0+1)*0.25))return [c];
+    const part=(ya,yb)=>{let x0=1e9,x1=-1;for(let y=ya;y<=yb;y++)for(let x=c.x0;x<=c.x1;x++)if(lab[y*GWd+x]===id){x0=Math.min(x0,x);x1=Math.max(x1,x)}
+      return x1<0?null:{x0,x1,y0:ya,y1:yb,ids:[id],cut:true}};
+    return [part(c.y0,c.y0+cut-1),part(c.y0+cut+1,c.y1)].filter(Boolean)});
   // join pieces closer than a small gap
   const gap=Math.max(1,Math.round(h*0.012/s));let merged=true;
-  comps=comps.filter(c=>!c.edge);
   while(merged){merged=false;
     for(let i=0;i<comps.length&&!merged;i++)for(let j=i+1;j<comps.length&&!merged;j++){const A=comps[i],B=comps[j];
       if(A.x0-gap<=B.x1&&B.x0-gap<=A.x1&&A.y0-gap<=B.y1&&B.y0-gap<=A.y1&&Math.max(A.y1,B.y1)-Math.min(A.y0,B.y0)+1<=h*0.175/s){
@@ -95,9 +104,81 @@ function classify(g,lib){if(!g||!lib.length)return {rank:null,d:1,margin:0};cons
   for(const t of lib){const d=gdist(g,t);if(!(t.r in byRank)||d<byRank[t.r])byRank[t.r]=d}
   const order=Object.entries(byRank).sort((a,b)=>a[1]-b[1]);const [r,d]=order[0],second=order[1]?order[1][1]:1;
   const ok=d<0.24&&second-d>0.04;return {rank:ok?+r:null,guess:+r,d,margin:second-d}}
+// ---------- finding the table anywhere in the frame ----------
+// The board row (13 diamonds) is located by multi-scale template matching on an edge map, so the window
+// may be any size or shape, letterboxed, or just part of a whole-screen capture.
+const BOARD_REF=[80,440,1840,270];   // x, y, w, h of the template region, reference game coordinates
+function grayDown(f,rect,ow,oh){// box-averaged grayscale of rect into ow x oh
+  const [rx,ry,rw,rh]=rect,o=new Float32Array(ow*oh),sx=rw/ow,sy=rh/oh,st=Math.max(1,Math.floor(Math.min(sx,sy)/2));
+  for(let y=0;y<oh;y++)for(let x=0;x<ow;x++){let s=0,n=0;
+    for(let yy=ry+y*sy;yy<ry+(y+1)*sy;yy+=st)for(let xx=rx+x*sx;xx<rx+(x+1)*sx;xx+=st){const X=xx|0,Y=yy|0;if(X<0||Y<0||X>=f.W||Y>=f.H){n++;continue}const i=(Y*f.W+X)*4;s+=f.d[i]*0.3+f.d[i+1]*0.55+f.d[i+2]*0.15;n++}
+    o[y*ow+x]=n?s/n:0}return o}
+function edges(g,w,h){const o=new Float32Array(w*h);for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const i=y*w+x;o[i]=Math.abs(g[i+1]-g[i-1])+Math.abs(g[i+w]-g[i-w])}return o}
+function resample(a,w,h,nw,nh){const o=new Float32Array(nw*nh);for(let y=0;y<nh;y++)for(let x=0;x<nw;x++){
+  const x0=x*w/nw,x1=(x+1)*w/nw,y0=y*h/nh,y1=(y+1)*h/nh;let s=0,n=0;
+  for(let yy=Math.floor(y0);yy<Math.max(Math.floor(y0)+1,Math.ceil(y1));yy++)for(let xx=Math.floor(x0);xx<Math.max(Math.floor(x0)+1,Math.ceil(x1));xx++){s+=a[Math.min(h-1,yy)*w+Math.min(w-1,xx)];n++}
+  o[y*nw+x]=s/n}return o}
+function prepT(t){let m=0;for(const v of t)m+=v;m/=t.length;let n=0;const z=new Float32Array(t.length);t.forEach((v,i)=>{z[i]=v-m;n+=z[i]*z[i]});return {z,n:Math.sqrt(n)||1}}
+function ncc(F,fw,fh,T,tw,th,x0,y0){let sf=0,sff=0,st=0;const n=tw*th;
+  for(let y=0;y<th;y++){const r=(y0+y)*fw+x0,tr=y*tw;for(let x=0;x<tw;x++){const v=F[r+x];sf+=v;sff+=v*v;st+=v*T.z[tr+x]}}
+  const varf=sff-sf*sf/n;return varf>1e-6?st/(Math.sqrt(varf)*T.n):0}
+let boardT=null;
+function boardTemplate(){if(boardT)return boardT;const b=PORTAU_TEMPLATES.board;if(!b)return null;
+  const a=new Float32Array(b.w*b.h);for(let i=0;i<a.length;i++)a[i]=parseInt(b.data[i],36);boardT={a,w:b.w,h:b.h};return boardT}
+function locate(f,hint){const B=boardTemplate();if(!B)return null;
+  const WW=Math.min(480,f.W),sc=f.W/WW,WH=Math.round(f.H/sc);const G=edges(grayDown(f,[0,0,f.W,f.H],WW,WH),WW,WH);
+  const tryPose=(u,X,Y)=>{const th=Math.max(4,Math.round(u*B.h/B.w));if(X<0||Y<0||X+u>WW||Y+th>WH)return -1;return ncc(G,WW,WH,prepT(resample(B.a,B.w,B.h,u,th)),u,th,X,Y)};
+  // quick check of the previous pose
+  if(hint&&hint.WW===WW&&hint.WH===WH){const base=hint.base||hint.score,v=tryPose(hint.u,hint.X,hint.Y);if(v>base-0.12&&v>0.35)return {...hint,base,score:v}}
+  let best={score:-1};
+  for(let u=Math.round(WW*0.3);u<=WW;u=Math.ceil(u*1.06)){// coarse: shrink frame so the template is 64 wide
+    const cs=64/u,cw=Math.max(64,Math.round(WW*cs)),ch=Math.round(WH*cs),th=Math.max(3,Math.round(64*B.h/B.w));if(ch<th)continue;
+    const C=resample(G,WW,WH,cw,ch),T=prepT(resample(B.a,B.w,B.h,64,th));
+    for(let y=0;y+th<=ch;y++)for(let x=0;x+64<=cw;x++){const v=ncc(C,cw,ch,T,64,th,x,y);if(v>best.score)best={score:v,u,X:Math.round(x/cs),Y:Math.round(y/cs)}}}
+  if(best.score<0.4)return null;   // nothing table-like in view
+  // refine at working resolution
+  let r={...best,score:tryPose(best.u,best.X,best.Y)};
+  for(const du of [-0.04,-0.02,0,0.02,0.04]){const u=Math.round(best.u*(1+du)),step=Math.max(1,Math.round(u/160));
+    for(let dy=-6;dy<=6;dy+=step)for(let dx=-8;dx<=8;dx+=step){const v=tryPose(u,best.X+dx,best.Y+dy);if(v>r.score)r={score:v,u,X:best.X+dx,Y:best.Y+dy}}}
+  let k=r.u*sc/BOARD_REF[2],ox=r.X*sc-BOARD_REF[0]*k,oy=r.Y*sc-BOARD_REF[1]*k;
+  // fine: crop around the board so it is ~460 px wide, and refine scale and position there
+  const bw=r.u*sc,fs=bw/460;{const pad=0.06*bw,rx=r.X*sc-pad,ry=r.Y*sc-pad,rw=bw+2*pad,rh=bw*B.h/B.w+2*pad;
+    const fw=Math.round(rw/fs),fh=Math.round(rh/fs),E=edges(grayDown(f,[rx,ry,rw,rh],fw,fh),fw,fh),bx=Math.round(pad/fs);let fb={v:-1};
+    for(let du=-0.03;du<=0.0301;du+=0.006){const u=Math.round(460*(1+du)),th=Math.round(u*B.h/B.w),T=prepT(resample(B.a,B.w,B.h,u,th));
+      for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){const X=bx+dx,Y=bx+dy;if(X<0||Y<0||X+u>fw||Y+th>fh)continue;const v=ncc(E,fw,fh,T,u,th,X,Y);if(v>fb.v)fb={v,u,X,Y}}}
+    if(fb.v>0){k=fb.u*fs/BOARD_REF[2];ox=rx+fb.X*fs-BOARD_REF[0]*k;oy=ry+fb.Y*fs-BOARD_REF[1]*k}}
+  if(r.score<0.5)return null;          // the real table scores about 0.7; other rows of boxes stay well below
+  return {...r,WW,WH,k,ox,oy}}
+// Find the PLAYING label (the HUD may sit anywhere left of the table) and say whose turn it is.
+// Coarse search over a small bright-text mask, then refine the best few spots at finer resolution.
+let labelT=null;
+function readTurn(f,pose,mHint){const t=PORTAU_TEMPLATES.label;if(!t)return null;
+  if(!labelT){labelT=new Float32Array(t.w*t.h);for(let i=0;i<labelT.length;i++)labelT[i]=parseInt(t.data[i],36)}
+  const k=pose.k,x0=Math.max(0,pose.ox-700*k),x1=Math.min(f.W,pose.ox+400*k),y0=Math.max(0,pose.oy+150*k),y1=Math.min(f.H,pose.oy+1150*k);
+  if(x1-x0<40||y1-y0<40)return null;
+  const mask=ws=>{const rw=Math.round((x1-x0)/ws),rh=Math.round((y1-y0)/ws);return {rw,rh,R:grayDown(f,[x0,y0,x1-x0,y1-y0],rw,rh).map(v=>v>200?1:0)}};
+  const scales=mHint?[mHint]:[0.6,0.7,0.8,0.9,1,1.12,1.25,1.4,1.6];
+  // coarse
+  const wf=Math.max(1,k*1.2),F=mask(wf),wc=wf*2.5,C={rw:Math.round(F.rw/2.5),rh:Math.round(F.rh/2.5)};C.R=resample(F.R,F.rw,F.rh,C.rw,C.rh);let cands=[];
+  for(const m of scales){const tw=Math.round(t.w*k*m/wc),th=Math.max(3,Math.round(t.h*k*m/wc));if(tw<8||tw>C.rw||th>C.rh)continue;
+    const T=prepT(resample(labelT,t.w,t.h,tw,th));
+    for(let y=0;y+th<=C.rh;y++)for(let x=0;x+tw<=C.rw;x++){const v=ncc(C.R,C.rw,C.rh,T,tw,th,x,y);if(v>0.3)cands.push({v,m,X:x0+x*wc,Y:y0+y*wc})}}
+  cands.sort((a,b)=>b.v-a.v);const top=[];
+  for(const c of cands){if(top.length>=6)break;if(top.every(o=>Math.abs(o.X-c.X)>40*k||Math.abs(o.Y-c.Y)>15*k))top.push(c)}
+  // refine
+  let best={v:-1};
+  for(const c of top)for(const mm of [0.94,1,1.06]){const m=c.m*mm,tw=Math.round(t.w*k*m/wf),th=Math.max(3,Math.round(t.h*k*m/wf));if(tw>F.rw||th>F.rh)continue;
+    const T=prepT(resample(labelT,t.w,t.h,tw,th)),cx=Math.round((c.X-x0)/wf),cy=Math.round((c.Y-y0)/wf),r=Math.ceil(wc/wf)+1;
+    for(let y=Math.max(0,cy-r);y<=Math.min(F.rh-th,cy+r);y++)for(let x=Math.max(0,cx-r);x<=Math.min(F.rw-tw,cx+r);x++){
+      const v=ncc(F.R,F.rw,F.rh,T,tw,th,x,y);if(v>best.v)best={v,m:c.m,y:y0+(y+th/2)*wf}}}
+  if(best.v<0.45)return null;
+  return {turn:best.y>pose.oy+559*k?0:1,score:best.v,m:best.m}}
 // ---------- full read ----------
-function read(src,lib,textLib){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g),k=M.k;
-  const res={board:[],hands:[[],[]],turn:null,boxes:[],game:g};
+function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameArea(f);let M=mapper(g);
+  const pose=locate(f,hint);
+  if(pose)M={k:pose.k,c:(xr,yr)=>[pose.ox+xr*pose.k,pose.oy+yr*pose.k],l:M.l};
+  const k=M.k;
+  const res={board:[],hands:[[],[]],turn:null,boxes:[],game:g,pose};
   // board
   for(let i=0;i<13;i++){const [cx,cy]=M.c(REF.board.x0+i*REF.board.pitch,REF.board.cy);const w=REF.board.w*k,h=REF.board.h*k;
     const wf=whiteFrac(f,cx-w*0.32,cy-h*0.3,cx+w*0.32,cy+h*0.3);let state=0,box=null,gl=null,cl=null;
@@ -106,20 +187,28 @@ function read(src,lib,textLib){const f=src.d?src:frame(src);const g=gameArea(f),
   // hands: 0 = you (bottom), 1 = House (top)
   for(const [p,H] of [[0,REF.mine],[1,REF.house]])H.cx.forEach((xr,j)=>{const [cx,cy]=M.c(xr,H.cy);const w=H.w*k,h=H.h*k;
     const wf=whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35);
-    if(wf<0.3){res.boxes.push({kind:'hand',p,j,cx,cy,w,h,empty:true});return}
-    let gl;
-    if(p===1){// House cards stand apart: box the card, then look only inside its corner
-      const cb=cardBox(f,cx,cy,w,h);gl=cb&&glyph(f,cx,cy,w,h,[cb.x-cb.w*0.04,cb.y-cb.h*0.05,cb.x+cb.w*0.3,cb.y+cb.h*0.32])}
-    if(!gl)gl=glyph(f,cx,cy,w,h);
-    const box=gl&&gl.box;const cl=classify(gl,lib);
-    res.hands[p].push(cl.rank);res.boxes.push({kind:'hand',p,j,cx,cy,w,h,box,glyph:gl,cl})});
-  // whose turn: the side whose label reads PLAYING
-  if(textLib?.PLAYING){const sc={};for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);
+    // picture cards (K) are mostly artwork, so a low white share alone does not mean the place is empty
+    const empty=()=>{res.boxes.push({kind:"hand",p,j,cx,cy,w,h,empty:true,wf})};
+    if(wf<0.12)return empty();
+    let gl,cl={rank:null,d:1};
+    if(p===1){// House cards stand apart: box the card, then look only inside its corner. When the game is drawn small
+      // the rank can touch the card's edge, so also try a window that starts just inside the card; keep the closer match.
+      const cb=cardBox(f,cx,cy,w,h);
+      if(cb)for(const ix of [-0.04,0.03])for(const iy of [-0.05,0.02]){const g2=glyph(f,cx,cy,w,h,[cb.x+cb.w*ix,cb.y+cb.h*iy,cb.x+cb.w*0.3,cb.y+cb.h*0.32]);
+        if(!g2)continue;const c2=classify(g2,lib);if(!gl||c2.d<cl.d||(cl.rank==null&&c2.rank!=null)){gl=g2;cl=c2}}}
+    if(!gl){gl=glyph(f,cx,cy,w,h);cl=classify(gl,lib)}
+    if(!gl&&wf<0.3)return empty();
+    const box=gl&&gl.box;
+    res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
+  // whose turn: find the PLAYING label; fall back to the fixed label boxes
+  let tr=pose&&readTurn(f,pose,hint&&hint.labelM);if(!tr&&pose&&hint&&hint.labelM)tr=readTurn(f,pose);
+  if(tr){res.turn=tr.turn;res.turnScore=tr.score;pose.labelM=tr.m}
+  else if(textLib?.PLAYING){const sc={};for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);
       const tf=textFeat(f,[x0,y0,x1,y1]);sc[side]=dist(tf,textLib.PLAYING)-(textLib.WAITING?dist(tf,textLib.WAITING):0)}
     res.turn=sc.bot<sc.top?0:1;res.turnScore=sc}
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}
-return {read,frame,statusFeats,gdist,RANKS,REF};
+return {read,frame,statusFeats,gdist,locate,grayDown,edges,RANKS,REF,BOARD_REF};
 })();
 if(typeof module!=='undefined')module.exports=PortauScan;

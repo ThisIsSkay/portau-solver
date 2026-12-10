@@ -31,7 +31,9 @@ function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
   return unknown}
 function applyRead(r){const clean={board:r.board,hands:r.hands.map(h=>h.filter(v=>v!=null)),turn:r.turn};window.PortauApp.apply(clean)}
 function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could not read that image.');return}
-  const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text);const unknown=show(f,r);
+  const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text,auto&&last?last.pose:null);
+  if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
+  const unknown=show(f,r);
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
   if(!auto){applyRead(r);msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet: tap the red one below and pick its rank.`:''}`);return}
   // live: apply once the same reading is seen twice in a row and it changed

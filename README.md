@@ -20,7 +20,9 @@ The page can read the board, both hands and whose turn it is straight from Warfr
 
 Rank shapes are matched against examples. If a card shows red with a "?", tap it and pick its rank once; the page remembers that shape in your browser. *Learned shapes → Copy* gives you text you can send in so the shape gets built in for everyone (`js/templates.js`).
 
-The table is assumed to scale with the window height and stay centred; this has been checked at 1280, 2000 and 2560 pixels wide. Scores are not read yet; enter them by hand if you want the edge to show the real totals.
+Any window size or shape works: the page finds the row of 13 slots wherever it is in the picture and at whatever size, then reads everything else from there. So a small window, 4:3 or ultrawide with black bars, or sharing your whole screen with Warframe in a corner all work. Tested from an 1100-px-wide window up to 3440×1440. If it can't find the table, it says so and leaves your board alone.
+
+Scores are not read yet; enter them by hand if you want the edge to show the real totals.
 
 ## Develop
 No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` (checks the engine against an independent brute-force solver).
