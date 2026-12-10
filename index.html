@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portau Solver</title>
+<meta name="description" content="Fan-made move solver for Portau, the 13-slot card minigame in Warframe. Enter the board and both hands; it ranks every play with a look-ahead.">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Oxanium:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head><body>
+<section class="band felt"><div class="wrap">
+ <div class="top"><div><h1>Portau solver</h1><p>Tap a slot to cycle empty → card → Joker. Both hands are face up, so enter both.</p></div>
+  <div class="tools"><div class="seg" role="group" aria-label="Whose turn"><button id="tMe">My turn</button><button id="tHouse">House's turn</button></div>
+  <button id="undo">Undo</button><button id="reset">New game</button></div></div>
+ <div class="rail" id="rail"></div>
+ <div class="legend"><span>Empty slots show what a play there scores now: +7 dead centre, +4 between, +2 open side.</span></div>
+ <div class="verdict" id="verdict"></div>
+</div></section>
+<section class="band"><div class="wrap grid">
+ <div>
+  <div class="panel"><h2>Your hand</h2><div class="hand" id="h0"></div><div class="pick" id="p0"></div></div>
+  <div class="panel"><h2>House hand</h2><div class="hand" id="h1"></div><div class="pick" id="p1"></div></div>
+  <div class="panel"><h2>Score and settings</h2>
+   <div class="row"><label for="s0">You<input id="s0" type="number" inputmode="numeric"></label><label for="s1">House<input id="s1" type="number" inputmode="numeric"></label><label for="tl">Your trades left<input id="tl" type="number" min="0" max="9"></label><label for="dn">Cards in deck<input id="dn" type="number" min="0" max="47" placeholder="unknown"></label></div>
+   <div class="row" style="margin-top:12px"><label for="tc">Trade cost<select id="tc"><option value="1">1 point (Update 45)</option><option value="2">2 points (tournament)</option></select></label>
+   <label for="cp">Card onto a Joker scores<select id="cp"><option value="0">0 points</option><option value="1">1 point</option></select></label></div>
+   <div class="row" style="margin-top:12px"><label for="dp">Look ahead<select id="dp"><option value="2">2 plays: you + House reply</option><option value="4">4 plays: two full rounds</option><option value="6">6 plays: deep (slower early)</option></select></label>
+   <label for="hm">Assume the House<select id="hm"><option value="best">plays its best reply</option><option value="greedy">grabs the most points now</option></select></label></div>
+   <p class="note">Draws are averaged over the cards still unseen: 4 of each rank and 4 Jokers, minus the board and both hands. Fill in the deck count late in the game so the solver knows when draws stop; it counts down as you press Played.</p>
+  </div>
+ </div>
+ <div>
+  <div class="panel"><h2 id="mvTitle">Every legal play, best first</h2><div id="out"></div></div>
+  <details class="panel"><summary>How the ranking works</summary>
+   <p class="note"><b>Now</b> is what the play scores this turn. <b>House next</b> is the most the House can score straight after, from its visible hand. <b>Edge</b> is how much the lead changes over the look-ahead: every unknown draw is averaged by its odds, the side that just drew is assumed to show its new card before the other side moves (hands are face up), and the House is assumed to pick its strongest line.</p>
+   <p class="note">Putting a card on a Joker scores 0 (or 1, see settings), draws nothing, and moves that Joker into your hand. A Joker still held when the look-ahead stops is credited at 3 points, so taking one from the House counts.</p>
+   <p class="note">With no legal play, the solver compares ending the turn, trading one card and redrawing the whole hand over the same look-ahead, using exact odds. Inside the look-ahead, a side with no play is assumed to end its turn, and two ends in a row finish the game.</p>
+   <p class="note">Scoring: find the nearest card on each side. Nothing on one side = 2, equal gaps = 7, unequal gaps = 4. Jokers on the board count as cards. Cards discarded earlier are not tracked, so the draw odds are close but not exact.</p>
+  </details>
+ </div>
+</div></section>
+<footer class="band"><div class="wrap"><p class="note">Fan-made tool, not affiliated with or endorsed by Digital Extremes. Warframe and Portau belong to Digital Extremes. Everything runs in your browser; nothing is uploaded.</p></div></footer>
+<script src="js/engine.js"></script>
+<script src="js/app.js"></script>
+</body></html>

@@ -1,0 +1,7 @@
+{
+  "name": "portau-solver",
+  "version": "1.0.0",
+  "description": "Fan-made move solver for Portau, the card minigame in Warframe",
+  "private": true,
+  "scripts": { "test": "node tests/run.js" }
+}
