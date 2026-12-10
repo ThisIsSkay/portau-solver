@@ -64,4 +64,5 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
  const b=Array(13).fill(0);b[0]=1;b[6]=1;let mono=true,prev=-1;
  for(let D=-20;D<=20;D++){const v=E.leaf({...s,b,sc:[10+D,10],dk:E.deckFrom(b,Z(),Z())},0,{obj:'win',tie:0.5,jb:3});if(v<prev)mono=false;prev=v}
  ok(mono&&prev>0.9,'win chance rises with the lead');}
+require('./edges');
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);

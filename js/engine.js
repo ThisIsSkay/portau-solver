@@ -46,7 +46,7 @@ function canTrade(st,p,opt){const tl=st.tl?st.tl[p]:Infinity;
 function discard(st,p,c,opt){const h=[st.h[0].slice(),st.h[1].slice()];h[p][c]--;const sc=st.sc.slice();sc[p]-=opt.tc;
   const tl=st.tl?st.tl.slice():[Infinity,Infinity];tl[p]--;let dk=st.dk,dn=st.dn;
   if(opt.recycle){dk=dk.slice();dk[c]++;if(Number.isFinite(dn))dn++}
-  let el=st.el;if(p===0&&el){el=el.slice();el[c]--}
+  let el=st.el;if(p===0){el=(el||st.h[0]).slice();el[c]--}
   return {...st,h,sc,tl,dk,dn,el}}
 function canTradeAll(st,p,opt){return deckTot(st)>0&&st.sc[p]>=(opt.allCost||0)}
 // ---- values ----
@@ -138,10 +138,11 @@ function allValue(st,d,opt){
 // All options for player 0 at this point of its turn. level = single trades already made inside the search;
 // opt.tradeDepth caps them (the user's real trades are not counted: the page re-solves after each one).
 // only: optional Set of option keys to evaluate (the page deepens only options still close to the best).
-function optionKeys(st,opt){const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
+const finished=st=>full(st.b)||st.passes>=2;
+function optionKeys(st,opt){if(finished(st))return [];const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
   if(opt.tradeDepth>0&&canTrade(st,0,opt))for(const c of tradeChoices(st))k.push('t'+(live(st.b,c)?c:'d'));
   if(!ms.length){k.push('end');if(canTradeAll(st,0,opt))k.push('all')}return k}
-function turnOptions(st,d,level,opt,only){const out=[],ms=movesFor(st.b,st.h[0],opt.cap),want=k=>!only||only.has(k);
+function turnOptions(st,d,level,opt,only){if(finished(st))return [];const out=[],ms=movesFor(st.b,st.h[0],opt.cap),want=k=>!only||only.has(k);
   for(const m of ms){const key='p'+m.c+'_'+m.s;if(want(key))out.push({type:'play',key,m,v:V(apply(st,0,m),1,d-1,opt)})}
   if(level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st)){const key='t'+(live(st.b,c)?c:'d');
     if(want(key))out.push({type:'trade',key,c,dead:!live(st.b,c),...tradeValue(st,c,d,level,opt)})}
@@ -168,6 +169,6 @@ function solve(st,opt,depths,margin,budget){const t0=Date.now(),byKey=new Map();
   finally{PE.deadline=Infinity}
   return {res:[...byKey.values()],used}}
 // Kept for callers that only want plays.
-function rootMoves(st,d,opt){return movesFor(st.b,st.h[0],opt.cap).map(m=>({m,v:V(apply(st,0,m),1,d-1,opt)}))}
+function rootMoves(st,d,opt){if(finished(st))return [];return movesFor(st.b,st.h[0],opt.cap).map(m=>({m,v:V(apply(st,0,m),1,d-1,opt)}))}
 if(typeof module!=='undefined')module.exports={J,PE,CAL,optionKeys,solve,slotPts,movesFor,apply,val,V,deckFrom,rootMoves,rootOptions,turnOptions,
   outcomes,leaf,term,full,empties,canTrade,canTradeAll,discard,take,drawOne,tradeChoices,deckTot,Phi};
