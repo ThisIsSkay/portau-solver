@@ -85,6 +85,22 @@ function glyph(f,cx,cy,w,h,win){
   const bx0=Math.min(...parts.map(c=>c.x0)),bx1=Math.max(...parts.map(c=>c.x1)),by0=Math.min(...parts.map(c=>c.y0)),by1=Math.max(...parts.map(c=>c.y1));
   const bw=bx1-bx0+1,bh=by1-by0+1,box={x:X0+bx0*s,y:Y0+by0*s,w:bw*s,h:bh*s};
   return {v:inkFeat(f,box),aspect:bw/bh,box}}
+// A Joker's corner reads JOKER as five letters stacked in one column; a rank corner has only the rank and its suit.
+// Returns the longest run of letter-sized ink pieces stacked one under another in the window (ch = card height).
+function letterStack(f,X0,Y0,X1,Y1,ch){X0=Math.round(X0);Y0=Math.round(Y0);const W=Math.round(X1)-X0,H=Math.round(Y1)-Y0;if(W<4||H<4)return 0;
+  const ink=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const p=px(f,X0+x,Y0+y),mn=Math.min(...p),mx=Math.max(...p);ink[y*W+x]=(mx<180||(mx-mn>70&&mn<150))?1:0}
+  const lab=new Int32Array(W*H).fill(-1),cs=[];
+  for(let i=0;i<ink.length;i++){if(!ink[i]||lab[i]>=0)continue;const q=[i];lab[i]=cs.length;const c={x0:1e9,x1:-1,y0:1e9,y1:-1,n:0};
+    while(q.length){const j=q.pop(),x=j%W,y=(j/W)|0;c.n++;c.x0=Math.min(c.x0,x);c.x1=Math.max(c.x1,x);c.y0=Math.min(c.y0,y);c.y1=Math.max(c.y1,y);
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k=ny*W+nx;if(ink[k]&&lab[k]<0){lab[k]=lab[i];q.push(k)}}}
+    cs.push(c)}
+  const L=cs.filter(c=>{const h=c.y1-c.y0+1,w=c.x1-c.x0+1;return h>=ch*0.035&&h<=ch*0.12&&w<=h*1.6&&w>=2}).sort((a,b)=>a.y0-b.y0);
+  let best=0;for(let i=0;i<L.length;i++){let run=1,a=L[i];
+    for(let j=i+1;j<L.length;j++){const b=L[j],ha=a.y1-a.y0+1,hb=b.y1-b.y0+1,gap=b.y0-a.y1;
+      if(gap<-1||gap>Math.max(ha,hb)*0.7)continue;if(Math.abs((a.x0+a.x1)-(b.x0+b.x1))/2>Math.max(ha,hb)*0.6)continue;if(Math.max(ha,hb)>Math.min(ha,hb)*2)continue;
+      run++;a=b}
+    best=Math.max(best,run)}
+  return best}
 // Rank shape fingerprint: how dark the ink is (0 white .. 1 full ink), sampled smoothly from the picture over the
 // rank's box plus a small margin, on a 16 x 20 grid, then softened. Works the same for big and small cards.
 function inkAt(f,x,y){const X=Math.max(0,Math.min(f.W-2,Math.floor(x))),Y=Math.max(0,Math.min(f.H-2,Math.floor(y))),ax=x-X,ay=y-Y;let v=0;
@@ -192,8 +208,13 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   const res={board:[],hands:[[],[]],turn:null,boxes:[],game:g,pose};
   // board
   for(let i=0;i<13;i++){const [cx,cy]=M.c(REF.board.x0+i*REF.board.pitch,REF.board.cy);const w=REF.board.w*k,h=REF.board.h*k;
-    const wf=whiteFrac(f,cx-w*0.32,cy-h*0.3,cx+w*0.32,cy+h*0.3);let state=0,box=null,gl=null,cl=null;
-    if(wf>0.45){state=1;box=cardBox(f,cx,cy,w,h);gl=box&&glyph(f,box.x+box.w/2,box.y+box.h/2,box.w,box.h);cl=classify(gl,lib.filter(t=>t.r===i||t.r===13));if(cl.rank===13)state=2}
+    // an empty slot is a dark diamond (white share under 0.1); a card is over 0.4 even when it is mostly artwork (Joker, J/Q/K)
+    const wf=whiteFrac(f,cx-w*0.45,cy-h*0.45,cx+w*0.45,cy+h*0.45);let state=0,box=null,gl=null,cl=null;
+    if(wf>0.2){state=1;box=cardBox(f,cx,cy,w,h);gl=box&&glyph(f,box.x+box.w/2,box.y+box.h/2,box.w,box.h);cl=classify(gl,lib.filter(t=>t.r===i||t.r===13));
+      // A slot holds its own rank or a Joker. Number cards (A-10) are mostly white (0.7+); a Joker is mostly artwork (under 0.5),
+      // so on A-10 the white share decides. J, Q and K are artwork too, so there only a clear Joker match counts.
+      // On J, Q and K slots a Joker is told apart by the JOKER lettering down its corner.
+      if(i<=9?wf<0.6:(cl.rank===13||(wf<0.6&&letterStack(f,cx-w*0.6,cy-h*0.6,cx,cy+h*0.15,h*0.95)>=4)))state=2}
     res.board.push(state);res.boxes.push({kind:'slot',i,cx,cy,w,h,box,state,glyph:gl,cl,wf})}
   // hands: 0 = you (bottom), 1 = House (top)
   for(const [p,H] of [[0,REF.mine],[1,REF.house]])H.cx.forEach((xr,j)=>{const [cx,cy]=M.c(xr,H.cy);const w=H.w*k,h=H.h*k;
@@ -208,7 +229,11 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
       if(cb)for(const ix of [-0.04,0.03])for(const iy of [-0.05,0.02]){const g2=glyph(f,cx,cy,w,h,[cb.x+cb.w*ix,cb.y+cb.h*iy,cb.x+cb.w*0.3,cb.y+cb.h*0.32]);
         if(!g2)continue;const c2=classify(g2,lib);if(!gl||c2.d<cl.d||(cl.rank==null&&c2.rank!=null)){gl=g2;cl=c2}}}
     if(!gl){gl=glyph(f,cx,cy,w,h);cl=classify(gl,lib)}
-    if(!gl&&wf<0.3)return empty();
+    // Joker: its corner reads J-O-K-E-R down one column, which the rank reader can mistake for a J or miss altogether
+    if(wf<0.6){let n=0;if(p===0)n=letterStack(f,cx-w*0.66,cy-h*0.66,cx-w*0.02,cy-h*0.02,h);
+      else{const c=cardBox(f,cx,cy,w,h);if(c)n=letterStack(f,c.x-c.w*0.05,c.y-c.h*0.05,c.x+c.w*0.4,c.y+c.h*0.75,c.h)}
+      if(n>=4)cl={rank:13,guess:13,d:0,margin:1,stack:n}}
+    if(!gl&&cl.rank==null&&wf<0.3)return empty();
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
   // whose turn: find the PLAYING label; fall back to the fixed label boxes
@@ -220,6 +245,6 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}
-return {read,frame,statusFeats,gdist,glyph,cardBox,locate,grayDown,edges,RANKS,REF,BOARD_REF};
+return {read,frame,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,locate,grayDown,edges,RANKS,REF,BOARD_REF};
 })();
 if(typeof module!=='undefined')module.exports=PortauScan;

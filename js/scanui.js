@@ -35,12 +35,13 @@ function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could no
   if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
   const unknown=show(f,r);
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
-  if(!auto){applyRead(r);msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet: tap the red one below and pick its rank.`:''} Scores are not read from the screen: check them, since they decide whether trades are allowed.`);return}
+  if(!auto){applyRead(r);msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} Scores are not read from the screen: check them, since they decide whether trades are allowed.`);return}
   // live: apply once the same reading is seen twice in a row and it changed
   const sig=JSON.stringify([r.board,r.hands,r.turn]);
   if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
-  if(stableN===2&&sig!==lastSig){lastSig=sig;if(!unknown)applyRead(r);
-    msg(unknown?`Live: ${unknown} card${unknown>1?'s':''} not recognised. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}.`)}}
+  // the board and turn are always applied, so a card that is not recognised never leaves an old board on screen
+  if(stableN===2&&sig!==lastSig){lastSig=sig;applyRead(r);
+    msg(unknown?`Live: ${unknown} card${unknown>1?'s':''} in hand not recognised and left out of the advice. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}.`)}}
 function teach(b){const box=$('scPick');box.hidden=false;
   const opts=b.kind==='slot'?[[b.i,'Card ('+R[b.i]+')'],[13,'Joker']]:R.map((r,i)=>[i,i===13?'JKR':r]);
   box.innerHTML=`<b>${b.kind==='slot'?'Board slot '+R[b.i]:(b.p===0?'Your':"House's")+' card'}: what is it?</b><div class="pick">${opts.map(([v,l])=>`<button data-r="${v}">${l}</button>`).join('')}<button data-r="x">Cancel</button></div>`;
