@@ -4,7 +4,7 @@ const KEY='portau_state_v1',BUDGET=2500;   // ms for deeper look-ahead after the
 // fr: cards drawn this turn by trading (per player; can be played, not traded). pf/pfN: the next pfN cards added to
 // hand pf are such cards. tl: single trades left this match per player (null = no limit). disc: discarded cards.
 const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn:0,tc:1,dp:4,hm:'best',cap:0,dn:null,ps:0,
-  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),owed:[0,0],ob:'win',endRule:'either',az:1,ac:0,rc:0,cr:4,cj:4};
+  fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),owed:[0,0],ob:'win',endRule:'board',az:1,ac:0,rc:0,cr:4,cj:4};
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
 let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
@@ -205,6 +205,7 @@ $('hm').onchange=e=>{push();S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;const old=S.h.map(h=>h.slice());
+  if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});
   const observedPlay=r.board.some((v,i)=>v!==0&&(S.b[i]===0||S.b[i]===2&&v===1));
   const clearedBoard=S.b.some(Boolean)&&r.board.every(v=>v===0);
   if(observedPlay||clearedBoard){S.ps=0;resetTurn()}

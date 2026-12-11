@@ -75,7 +75,7 @@ footer{border-top:1px solid var(--line)}
 .scanband{border-bottom:1px solid var(--line);padding-block:20px}
 .scanbar{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;justify-content:space-between}
 .scanbar h2{margin:0}
-.filebtn{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;cursor:pointer;color:var(--ink);font-size:16px}
+.filebtn{display:inline-flex;flex-direction:row;align-items:center;justify-content:center;gap:0;background:var(--bg);min-height:44px;padding:0 14px;border:1px solid var(--line);border-radius:8px;cursor:pointer;color:var(--ink);font-size:16px}
 .filebtn:focus-within{outline:3px solid var(--hot)}
 #scLive{background:var(--felt);color:#fff;border-color:var(--felt)}
 .scangrid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;margin-top:12px;align-items:start}

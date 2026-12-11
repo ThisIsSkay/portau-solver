@@ -9,7 +9,7 @@ const LEGEND={
   board:'13 slots A..K, left to right. "." empty, a rank = that card, "JKR" = Joker on the slot.',
   cards:'Hand cards. Plain = read by the scanner with confidence or carried over. "~" = read but not sure. "?" = not recognised (left out of the advice). "*" = entered or corrected by hand.',
   src:'scan-live / scan-upload = read from the screen; did = "Did this" pressed (action says what); manual = edited by hand on the page; undo = Undo pressed.',
-  score:'you-house. Scores are typed in by the player, not read from the screen, so they can lag behind.',
+  score:'you-house. score_from_screen says whether they were read from the game (both/you only/House only) or typed in by the player (no; typed scores can lag behind).',
   advice:'What the page recommended for this exact state, best first, with depth = plays looked ahead.',
   problems:'Rules check against the previous entry; any problem flags the entry "needs review".',
   notes:'Softer remarks (often scores not updated yet); they do not flag the entry.'};
@@ -60,18 +60,26 @@ function check(prev,cur,set){
     const u=h.filter(c=>c[0]<0).length;if(u)probs.push(`${u} card${u>1?'s':''} in ${p?"the House's":'your'} hand not recognised`);
     const s=h.filter(c=>c[1]==='~').map(c=>R[c[0]]);if(s.length)probs.push(`${p?'House':'Your'} ${s.join(', ')} read without confidence: check it`)});
   if(!prev||prev.match!==cur.match)return {probs,notes,events};
-  const placed=[];let captures=0;
+  // plays: who played is whoever's hand lost that card (else whose turn it was); points are counted in turn order
+  let captures=0;
+  const placed=[],gain=[0,0],lost=[0,1].map(p=>minus(prev.h[p],cur.h[p]));
   for(let i=0;i<13;i++){const a=prev.b[i],b=cur.b[i];if(a===b)continue;
-    if(a===0){const c=b===2?13:i;placed.push(i);
-      const had=[0,1].filter(p=>prev.h[p].some(x=>x[0]===c)),unk=[0,1].filter(p=>prev.h[p].some(x=>x[0]<0)||prev.h[p].length<4);
-      const p=had.includes(prev.turn)?prev.turn:had.length?had[0]:unk.includes(prev.turn)?prev.turn:unk.length?unk[0]:-1;
+    if(a===0){const c=b===2?13:i;
+      let p=[0,1].find(q=>lost[q].includes(c));if(p!==undefined)lost[p].splice(lost[p].indexOf(c),1);
+      else{const had=[0,1].filter(q=>prev.h[q].some(x=>x[0]===c)),unk=[0,1].filter(q=>prev.h[q].some(x=>x[0]<0)||prev.h[q].length<4);
+        p=had.includes(prev.turn)?prev.turn:had.length?had[0]:unk.includes(prev.turn)?prev.turn:unk.length?unk[0]:-1}
       if(p<0)probs.push(`${R[c]} appeared at slot ${R[i]}, but it was in neither hand`);
-      events.push(`${p<0?'Someone':who(p)} played ${R[c]} at ${R[i]} (+${slotPts(prev.b,i)})`)}
-    else if(a===2&&b===1){
-      captures++;
+      placed.push({i,c,p})}
+    else if(a===2&&b===1){captures++;
       if(prev.h.every(h=>h.length===4&&h.every(c=>c[0]>=0&&c[0]!==i)))probs.push(`${R[i]} captured the Joker at ${R[i]}, but it was in neither hand`);
-      events.push(`Joker at ${R[i]} taken with a ${R[i]}`)}
+      const p=[0,1].find(q=>lost[q].includes(i));events.push(`${p===undefined?'Joker':who(p)+' took the Joker'} at ${R[i]} with a ${R[i]}`);if(p!==undefined)gain[p]+=set.cap}
     else probs.push(`Slot ${R[i]} went from ${a===1?'card':'Joker'} to ${b===0?'empty':b===1?'card':'Joker'}: a board card never leaves or changes`)}
+  placed.sort((x,y)=>(x.p!==prev.turn)-(y.p!==prev.turn));const bb=prev.b.slice();
+  for(const x of placed){const pts=slotPts(bb,x.i);bb[x.i]=x.c===13?2:1;if(x.p>=0)gain[x.p]+=pts;
+    events.push(`${x.p<0?'Someone':who(x.p)} played ${R[x.c]} at ${R[x.i]} (+${pts})`)}
+  // with both scores read from the screen, the points must match the rules
+  if(cur.scoreRead&&prev.scoreRead&&cur.scoreRead.every(Boolean)&&prev.scoreRead.every(Boolean)&&placed.length&&placed.length<=2)
+    for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds!==gain[p]&&ds>=0)probs.push(`${who(p)} scored ${ds>=0?'+':''}${ds} on screen, but the rules give +${gain[p]} for ${placed.filter(x=>x.p===p).length?'that play':'no play'}: a misread, or a scoring rule to check`)}
   if(placed.length+captures>1)probs.push(`${placed.length+captures} cards appeared on the board at once: some steps were missed`);
   const empty=cur.b.every(x=>x===0);
   if(!placed.length&&!captures&&!empty)for(const p of [0,1]){const out=minus(prev.h[p],cur.h[p]),inn=minus(cur.h[p],prev.h[p]);
@@ -82,7 +90,7 @@ function check(prev,cur,set){
     else if(out.length&&!inn.length&&cur.h[p].length===0)events.push(`${who(p)} traded all (${out.map(r=>R[r]).join(' ')})`);
     else{if(inn.length)events.push(`${who(p)} hand + ${inn.map(r=>R[r]).join(' ')}`);if(out.length)events.push(`${who(p)} hand − ${out.map(r=>R[r]).join(' ')}`)}}
   for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds<0&&!events.some(e=>e.startsWith(who(p)+' traded')))notes.push(`${who(p)} score went down by ${-ds} with no trade seen`)}
-  if(placed.length===1&&cur.sc[0]===prev.sc[0]&&cur.sc[1]===prev.sc[1])notes.push('Scores unchanged after a play (not updated yet?)');
+  if(placed.length===1&&!(cur.scoreRead&&cur.scoreRead.every(Boolean))&&cur.sc[0]===prev.sc[0]&&cur.sc[1]===prev.sc[1])notes.push('Scores unchanged after a play (not updated yet?)');
   if(cur.turn!==prev.turn)events.push(`Turn: ${who(cur.turn)}`);
   return {probs,notes,events}}
 function settingsOf(S){return {tc:S.tc,ac:S.ac,az:S.az,endRule:S.endRule,rc:S.rc,cap:S.cap,cr:S.cr,cj:S.cj,ob:S.ob,dp:S.dp,hm:S.hm,dn:S.dn,tl:S.tl}}
@@ -95,6 +103,7 @@ function add(S,src,meta){
   if(!prev||prev.match!==m||prev.setS!==setS){e.settings=set}e.setS=setS;
   if(meta&&meta.cards)e.readSig=JSON.stringify(meta.cards);
   if(meta&&meta.action)e.action=meta.action;
+  e.scoreRead=meta&&meta.scoreRead?meta.scoreRead.slice():prev&&prev.match===m&&prev.sc.join()===S.sc.join()?prev.scoreRead:null;
   const c=check(prev,e,set);e.events=c.events;e.problems=c.probs;e.notes=c.notes;
   if(src==='new-game')e.events.push('New game pressed');
   if(PortauEngine.finished({b:S.b,passes:S.ps},S))e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
@@ -145,6 +154,7 @@ function advice(S,info){lastAdvice={sig:sigOf(S),info};const l=last();if(l&&l.si
 function exportObj(){flush();return {format:'portau-log',version:1,exported:new Date().toISOString(),page:location.href.split('#')[0],legend:LEGEND,
   entries:E.map(e=>{const o={n:e.n,match:e.match,time:e.time,src:e.src,turn:who(e.turn),score:e.sc.join('-'),board:boardTxt(e.b),
       you:e.h[0].map(txtCard).join(' '),house:e.h[1].map(txtCard).join(' ')};
+    o.score_from_screen=e.scoreRead?(e.scoreRead[0]&&e.scoreRead[1]?'both':e.scoreRead[0]?'you only':e.scoreRead[1]?'House only':'no'):'no';
     if(e.disc&&e.disc.some(x=>x))o.discards=e.disc.flatMap((k,i)=>Array(k).fill(R[i])).join(' ');
     for(const k of ['action','events','problems','notes','advice','settings','pic','note'])if(e[k]!==undefined&&(k!=='pic'||P[e.pic])&&!(Array.isArray(e[k])&&!e[k].length))o[k]=e[k];
     if(e.problems&&e.problems.length)o.needs_review=true;return o}),

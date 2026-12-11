@@ -152,7 +152,7 @@ function allValue(st,d,opt){
 // All options for player 0 at this point of its turn. level = single trades already made inside the search;
 // opt.tradeDepth caps them (the user's real trades are not counted: the page re-solves after each one).
 // only: optional Set of option keys to evaluate (the page deepens only options still close to the best).
-function finished(st,opt){return (opt.endRule!=='passes'&&full(st.b))||(opt.endRule!=='board'&&st.passes>=2)}
+function finished(st,opt){return (opt.endRule!=='passes'&&full(st.b))||((opt.endRule==='either'||opt.endRule==='passes')&&st.passes>=2)}
 function optionKeys(st,opt){if(finished(st,opt))return [];const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
   if(opt.tradeDepth>0&&canTrade(st,0,opt))for(const c of tradeChoices(st))k.push('t'+(live(st.b,c)?c:'d'));
   if(!ms.length){k.push('end');if(canTradeAll(st,0,opt))k.push('all')}return k}
@@ -160,7 +160,7 @@ function turnOptions(st,d,level,opt,only){if(finished(st,opt))return [];const ou
   for(const m of ms){const key='p'+m.c+'_'+m.s;if(want(key))out.push({type:'play',key,m,v:V(apply(st,0,m),1,d-1,opt)})}
   if(level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st)){const key='t'+(live(st.b,c)?c:'d');
     if(want(key))out.push({type:'trade',key,c,dead:!live(st.b,c),...tradeValue(st,c,d,level,opt)})}
-  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt),endsGame:opt.endRule!=='board'&&st.passes>=1});
+  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt),endsGame:(opt.endRule==='either'||opt.endRule==='passes')&&st.passes>=1});
     if(want('all')&&canTradeAll(st,0,opt))out.push({type:'all',key:'all',...allValue(st,d,opt)})}
   return out}
 // Root entry. A draw the other side still owes happened before this turn: average over it first.

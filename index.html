@@ -46,9 +46,9 @@ if(location.protocol==='https:'&&navigator.onLine){
      <label for="az">Free Trade All at 0 points<select id="az"><option value="1">Allowed (assumed)</option><option value="0">Unavailable</option></select></label>
      <label for="rc">Discarded cards<select id="rc"><option value="0">leave the game (assumed)</option><option value="1">go back into the deck</option></select></label>
      <label for="cp">Card onto a Joker scores<select id="cp"><option value="0">0 points (assumed)</option><option value="1">1 point</option></select></label></div>
-    <div class="row"><label for="endRule">Match ends on<select id="endRule"><option value="either">Full board or two consecutive ends (assumed)</option><option value="board">Full board only</option><option value="passes">Two consecutive ends only</option></select></label></div>
+    <div class="row"><label for="endRule">Match ends on<select id="endRule"><option value="either">Full board or two consecutive ends</option><option value="board">Full board only (default)</option><option value="passes">Two consecutive ends only</option></select></label></div>
     <div class="row" style="margin-top:12px"><label for="cr">Copies of each rank<input id="cr" type="number" min="1" max="9"></label><label for="cj">Jokers in deck<input id="cj" type="number" min="0" max="20"></label></div>
-    <p class="note">Assumed until tested: the deck is 4 of each rank + 4 Jokers; with no play you may end your turn for free, and two ends in a row finish the game; the game also ends when all 13 slots are filled; any board Joker can be taken by its rank.</p>
+    <p class="note">Assumed until tested: the deck is 4 of each rank + 4 Jokers; with no play you may end your turn for free, and the default match end is a full board; any board Joker can be taken by its rank.</p>
    </details>
    <details class="rules"><summary>Discarded cards (<span id="dcN">0</span>)</summary><div class="hand" id="dc"></div><div class="pick" id="pd"></div>
     <p class="note">Trades entered here are added automatically. Add a card if the House traded without you entering it; tap one to remove it. When discards leave the game, they are taken out of the draw odds.</p></details>

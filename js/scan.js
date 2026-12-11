@@ -46,12 +46,16 @@ function cardBox(f,cx,cy,w,h){const x0=cx-w*0.8,x1=cx+w*0.8,y0=cy-h*0.75,y1=cy+h
 // Marks are found from strongly coloured pixels (so faint anti-aliasing cannot join them to the card edge),
 // nearby pieces are joined (thin strokes of an A), and anything touching the search window's border is
 // treated as table or card edge and ignored.
-function glyph(f,cx,cy,w,h,win){
+// Rank mark in a card corner. A second pass with a looser ink test catches marks washed out by the playable glow.
+function glyph(f,cx,cy,w,h,win){return glyph0(f,cx,cy,w,h,win,false)||glyph0(f,cx,cy,w,h,win,true)}
+function glyph0(f,cx,cy,w,h,win,soft){
   const X0=Math.round(win?win[0]:cx-w*0.66),X1=Math.round(win?win[2]:cx-w*0.02),Y0=Math.round(win?win[1]:cy-h*0.66),Y1=Math.round(win?win[3]:cy-h*0.02);
   const s=1,GWd=Math.ceil((X1-X0)/s),GHt=Math.ceil((Y1-Y0)/s);
   const strong=new Uint8Array(GWd*GHt),loose=new Uint8Array(GWd*GHt);
   for(let y=0;y<GHt;y++)for(let x=0;x<GWd;x++){const p=px(f,X0+x*s,Y0+y*s),mn=Math.min(...p),mx=Math.max(...p),i=y*GWd+x;
-    loose[i]=isWhite(p)?0:1;strong[i]=(mx-mn>55||mx<120)?1:0}
+    // the cyan glow around playable cards is bright and blue-green; rank ink is dark or strongly red/blue
+    const glow=mn>140&&p[1]-p[0]>35&&p[2]-p[0]>35&&Math.abs(p[1]-p[2])<25;
+    loose[i]=isWhite(p)||glow?0:1;strong[i]=!glow&&(soft?mn<135:(mx-mn>55||mx<120))?1:0}
   // components of strong ink (8-connected)
   const lab=new Int32Array(GWd*GHt).fill(-1);let comps=[];
   for(let i=0;i<strong.length;i++){if(!strong[i]||lab[i]>=0)continue;const q=[i],id=comps.length;lab[i]=id;const c={x0:1e9,x1:-1,y0:1e9,y1:-1,edge:false,ids:[id]};
@@ -78,7 +82,7 @@ function glyph(f,cx,cy,w,h,win){
     for(let i=0;i<comps.length&&!merged;i++)for(let j=i+1;j<comps.length&&!merged;j++){const A=comps[i],B=comps[j];
       if(A.x0-gap<=B.x1&&B.x0-gap<=A.x1&&A.y0-gap<=B.y1&&B.y0-gap<=A.y1&&Math.max(A.y1,B.y1)-Math.min(A.y0,B.y0)+1<=h*0.175/s){
         comps[i]={x0:Math.min(A.x0,B.x0),x1:Math.max(A.x1,B.x1),y0:Math.min(A.y0,B.y0),y1:Math.max(A.y1,B.y1),ids:A.ids.concat(B.ids)};comps.splice(j,1);merged=true}}}
-  const minH=h*0.09/s,maxH=h*0.2/s;
+  const minH=h*(soft?0.075:0.09)/s,maxH=h*0.2/s;
   const ok=comps.filter(c=>c.y1-c.y0+1>=minH&&c.y1-c.y0+1<=maxH&&(c.x1-c.x0+1)<=w*0.22/s).sort((a,b)=>a.y0-b.y0);
   if(!ok.length)return null;
   const top=ok[0].y0,cand=ok.filter(c=>c.y0<=top+(ok[0].y1-ok[0].y0)*0.5).sort((a,b)=>a.x0-b.x0);const g=cand[0];
@@ -201,6 +205,47 @@ function readTurn(f,pose,mHint){const t=PORTAU_TEMPLATES.label;if(!t)return null
       const v=ncc(F.R,F.rw,F.rh,T,tw,th,x,y);if(v>best.v)best={v,m:c.m,y:y0+(y+th/2)*wf}}}
   if(best.v<0.45)return null;
   return {turn:best.y>pose.oy+559*k?0:1,score:best.v,m:best.m}}
+// ---------- scores ("N POINTS" above each portrait) ----------
+// White text: pieces of text height, grouped into lines and words; the score is the first word of a line whose
+// next word is wide (POINTS). Each digit is matched against PORTAU_TEMPLATES.digits.
+const DGX=7,DGY=10;
+function digitFeat(f,b){const pad=1,x0=b.x-pad,y0=b.y-pad,w=b.w+2*pad,h=b.h+2*pad,o=[];
+  for(let gy=0;gy<DGY;gy++)for(let gx=0;gx<DGX;gx++){let t=0;for(let sy=0;sy<3;sy++)for(let sx=0;sx<3;sx++){
+      const p=px(f,x0+(gx+(sx+.5)/3)*w/DGX,y0+(gy+(sy+.5)/3)*h/DGY);t+=Math.max(0,Math.min(1,(Math.min(...p)-90)/120))}
+    o.push(Math.round(t/9*100)/100)}
+  return {v:o,aspect:b.w/b.h}}
+function ddist(a,b){const n=a.v.length;if(n!==b.v.length)return 9;let sa=0,sb=0,saa=0,sbb=0,sab=0;
+  for(let i=0;i<n;i++){const u=a.v[i],v=b.v[i];sa+=u;sb+=v;saa+=u*u;sbb+=v*v;sab+=u*v}
+  const c=(sab-sa*sb/n)/Math.sqrt(Math.max(1e-9,(saa-sa*sa/n)*(sbb-sb*sb/n)));return 1-c+0.3*Math.abs(Math.log(a.aspect/b.aspect))}
+function textLines(f,x0,y0,x1,y1,k){x0=Math.max(0,Math.round(x0));y0=Math.max(0,Math.round(y0));x1=Math.min(f.W,Math.round(x1));y1=Math.min(f.H,Math.round(y1));
+  const W=x1-x0,H=y1-y0;if(W<10||H<10)return [];
+  const m=new Uint8Array(W*H);for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=((y0+y)*f.W+x0+x)*4;m[y*W+x]=Math.min(f.d[i],f.d[i+1],f.d[i+2])>185?1:0}
+  const lab=new Int32Array(W*H).fill(-1),cs=[];
+  for(let i=0;i<m.length;i++){if(!m[i]||lab[i]>=0)continue;const q=[i];lab[i]=cs.length;const c={x0:1e9,x1:-1,y0:1e9,y1:-1,n:0};
+    while(q.length){const j=q.pop(),x=j%W,y=(j/W)|0;c.n++;c.x0=Math.min(c.x0,x);c.x1=Math.max(c.x1,x);c.y0=Math.min(c.y0,y);c.y1=Math.max(c.y1,y);
+      for(let dy=-1;dy<=1;dy++)for(let dx=-1;dx<=1;dx++){const nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=W||ny>=H)continue;const k2=ny*W+nx;if(m[k2]&&lab[k2]<0){lab[k2]=lab[i];q.push(k2)}}}
+    cs.push(c)}
+  const P=cs.map(c=>({x:x0+c.x0,y:y0+c.y0,w:c.x1-c.x0+1,h:c.y1-c.y0+1,n:c.n})).filter(c=>c.h>=8*k&&c.h<=22*k&&c.w<=c.h*1.3&&c.n>=c.h*0.6).sort((a,b)=>a.x-b.x);
+  const lines=[];for(const c of P){const cy=c.y+c.h/2;const L=lines.find(l=>Math.abs(l.cy-cy)<l.h*0.35&&Math.abs(l.h-c.h)<l.h*0.3);
+    if(L){L.items.push(c)}else lines.push({cy,h:c.h,items:[c]})}
+  for(const L of lines){L.words=[];for(const c of L.items){const w=L.words[L.words.length-1],last=w&&w[w.length-1];
+      if(w&&c.x-(last.x+last.w)<=L.h*0.45)w.push(c);else L.words.push([c])}}
+  return lines}
+function readScoreIn(f,x0,y0,x1,y1,k){const T=(typeof PORTAU_TEMPLATES!=='undefined'&&PORTAU_TEMPLATES.digits)||[];if(!T.length)return null;
+  let best=null;
+  for(const L of textLines(f,x0,y0,x1,y1,k)){if(L.words.length<2)continue;const num=L.words[0],next=L.words[1];
+    const nw=next[next.length-1].x+next[next.length-1].w-next[0].x;if(num.length>3||nw<L.h*1.8)continue;
+    let ok=true,val=0,worst=0;const ds=[];
+    for(const c of num){const g=digitFeat(f,c);let b1=9,b2=9,d1=-1;
+      for(const t of T){const d=ddist(g,t);if(d<b1){if(t.d!==d1)b2=b1;b1=d;d1=t.d}else if(d<b2&&t.d!==d1)b2=d}
+      ds.push({d:d1,dist:+b1.toFixed(3),margin:+(b2-b1).toFixed(3)});if(b1>0.3||b2-b1<0.03)ok=false;worst=Math.max(worst,b1);val=val*10+d1}
+    const cand={value:ok?val:null,guess:val,digits:ds,worst,y:L.cy};if(!best||(cand.value!=null)>(best.value!=null)||worst<best.worst)best=cand}
+  return best}
+function readScores(f,pose){if(!pose)return null;const k=pose.k,ox=pose.ox,oy=pose.oy;
+  // top-left (House) and bottom-left (you) corners of the game; the bottom one moves with the window height
+  const top=readScoreIn(f,ox+30*k,Math.max(0,oy+40*k),ox+330*k,oy+260*k,k);
+  const bot=readScoreIn(f,ox+30*k,oy+760*k,ox+330*k,Math.min(f.H,oy+1060*k),k);
+  return {you:bot,house:top}}
 // ---------- full read ----------
 function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameArea(f);let M=mapper(g);
   const pose=locate(f,hint);
@@ -234,10 +279,12 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
     // Joker: its corner reads J-O-K-E-R down one column, which the rank reader can mistake for a J or miss altogether
     if(wf<0.6){let n=0;if(p===0)n=letterStack(f,cx-w*0.66,cy-h*0.66,cx-w*0.02,cy-h*0.02,h);
       else{const c=cardBox(f,cx,cy,w,h);if(c)n=letterStack(f,c.x-c.w*0.05,c.y-c.h*0.05,c.x+c.w*0.4,c.y+c.h*0.75,c.h)}
-      if(n>=4)cl={rank:13,guess:13,d:0,margin:1,stack:n}}
+      // the J at the top of JOKER can pass for a J: a J corner with 3+ stacked letters is the Joker (a real J shows 2 at most)
+      if(n>=4||(n>=3&&cl.rank===10))cl={rank:13,guess:13,d:0,margin:1,stack:n}}
     if(!gl&&cl.rank==null&&whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35,130)<0.3)return empty();   // cards are 0.45+ here, even small artwork ones
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
+  res.scores=readScores(f,pose);
   // whose turn: find the PLAYING label; fall back to the fixed label boxes
   let tr=pose&&readTurn(f,pose,hint&&hint.labelM);if(!tr&&pose&&hint&&hint.labelM)tr=readTurn(f,pose);
   if(tr){res.turn=tr.turn;res.turnScore=tr.score;pose.labelM=tr.m}
@@ -249,6 +296,6 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}
-return {read,frame,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,locate,grayDown,edges,RANKS,REF,BOARD_REF};
+return {read,frame,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,textLines,digitFeat,ddist,readScores,locate,grayDown,edges,RANKS,REF,BOARD_REF};
 })();
 if(typeof module!=='undefined')module.exports=PortauScan;

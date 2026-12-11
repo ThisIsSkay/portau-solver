@@ -55,7 +55,7 @@ class BrowserTests(unittest.TestCase):
 
     def fixture(self, **updates):
         self.js("""updates => {const s=JSON.parse(localStorage.portau_state_v1);
-          Object.assign(s,{dp:2,b:Array(13).fill(1),h:[[0,0,0,0],[1,1,1,1]],sc:[3,2],cr:5,
+          Object.assign(s,{dp:2,endRule:'either',b:Array(13).fill(1),h:[[0,0,0,0],[1,1,1,1]],sc:[3,2],cr:5,
             dn:2,tl:[1,1],ps:0,turn:0,fr:[[],[]],pf:-1,pfN:0},updates);
           localStorage.portau_state_v1=JSON.stringify(s)}""", updates)
         self.page.reload()
@@ -116,6 +116,22 @@ class BrowserTests(unittest.TestCase):
         self.assertEqual(self.state()['ps'],1)
         self.scan_state([1,1,0]+[1]*10,[[{'r':0,'j':0}],[{'r':1,'j':0}]])
         self.assertEqual(self.state()['ps'],0)
+
+    def test_scan_after_trade(self):
+        self.fixture(b=[0,0]+[1]*11)
+        self.option('Trade your A')
+        self.js("""()=>{let s=JSON.parse(localStorage.portau_state_v1);s.h[0].push(2);
+            PortauApp.apply({hands:s.h,board:s.b,turn:0,scores:[null,7]}, {src:'scan-upload',scoreRead:[false,true]})}""")
+        self.assertEqual(self.state()['fr'][0],[2])
+        self.assertEqual(self.state()['sc'],[2,7])
+        self.assertEqual(self.log()[-1]['score_from_screen'],'House only')
+
+    def test_live_unknown_remains_unknown(self):
+        got=self.js("""() => {let board=Array(13).fill(0);
+          PortauScanUI.setApplied({board,turn:0,hands:[[8],[]],scores:[4,0]});
+          return PortauScanUI.stabilise({board,turn:0,hands:[[null],[]],boxes:[{kind:'hand',p:0,j:0,cl:{rank:null}}],
+              scores:{you:{value:4},house:{value:0}}}).r.hands}""")
+        self.assertEqual(got,[[None],[]])
 
     def test_controls_and_actions(self):
         self.fixture(b=[0,0]+[1]*11)

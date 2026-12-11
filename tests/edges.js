@@ -2,7 +2,7 @@
 const assert = require('node:assert/strict');
 const engine = require('../js/engine');
 const zero = () => Array(14).fill(0);
-const options = {cap:1, obj:'points', jb:0, tc:1, tradeDepth:2, allCost:0, tie:0.5};
+const options = {endRule:'either',cap:1, obj:'points', jb:0, tc:1, tradeDepth:2, allCost:0, tie:0.5};
 const hands = [zero(), zero()];
 hands[0][13] = 3;
 hands[0][5] = 1;
