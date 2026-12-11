@@ -90,7 +90,7 @@ function add(S,src,meta){
   if(meta&&meta.action)e.action=meta.action;
   e.scoreRead=meta&&meta.scoreRead?meta.scoreRead.slice():prev&&prev.match===m&&prev.sc.join()===S.sc.join()?prev.scoreRead:null;
   const c=check(prev,e,set);e.events=c.events;e.problems=c.probs;e.notes=c.notes;
-  if(S.b.every(x=>x)||S.ps>=2)e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
+  if(S.b.every(x=>x))e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
   if(lastAdvice&&lastAdvice.sig===e.sig)e.advice=lastAdvice.info;
   if(e.problems.length&&meta&&meta.canvas){try{const cv=meta.canvas,w=Math.min(640,cv.width),k=w/cv.width,t=document.createElement('canvas');
       t.width=w;t.height=Math.round(cv.height*k);t.getContext('2d').drawImage(cv,0,0,t.width,t.height);

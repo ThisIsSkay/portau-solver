@@ -64,7 +64,7 @@ function leaf(st,p,opt){let j0=st.h[0][J],j1=st.h[1][J];const tot=deckTot(st);
 const keyOf=(st,p,d)=>st.b.join('')+'|'+st.h[0].join(',')+'|'+st.h[1].join(',')+'|'+st.sc+'|'+st.pd+'|'+st.dk.join(',')+'|'+st.dn+'|'+st.passes+'|'+(st.tl||'')+'|'+p+d;
 function val(st,p,d,a,b,opt){
   if((++PE.nodes&1023)===0&&Date.now()>PE.deadline)throw 'budget';
-  if(full(st.b)||st.passes>=2)return term(st,opt);            // game over: no Joker credit
+  if(full(st.b))return term(st,opt);            // game over only when all 13 slots are full (confirmed)
   if(d===0)return leaf(st,p,opt);
   if(a===-Infinity&&b===Infinity&&PE.memo&&d>=2){const k=keyOf(st,p,d);let v=PE.memo.get(k);
     if(v===undefined){v=val0(st,p,d,a,b,opt);if(PE.memo.size>1500000)PE.memo.clear();PE.memo.set(k,v)}return v}
@@ -145,7 +145,7 @@ function turnOptions(st,d,level,opt,only){const out=[],ms=movesFor(st.b,st.h[0],
   for(const m of ms){const key='p'+m.c+'_'+m.s;if(want(key))out.push({type:'play',key,m,v:V(apply(st,0,m),1,d-1,opt)})}
   if(level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st)){const key='t'+(live(st.b,c)?c:'d');
     if(want(key))out.push({type:'trade',key,c,dead:!live(st.b,c),...tradeValue(st,c,d,level,opt)})}
-  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt),endsGame:st.passes>=1});
+  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt)});
     if(want('all')&&canTradeAll(st,0,opt))out.push({type:'all',key:'all',...allValue(st,d,opt)})}
   return out}
 // Root entry. A draw the other side still owes happened before this turn: average over it first.

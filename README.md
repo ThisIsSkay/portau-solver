@@ -20,7 +20,7 @@ Everything runs in your browser. Nothing is uploaded.
 - Trade All & End Turn: cost (default 0), whether it is allowed at 0 points, whether it is allowed after single trades (assumed yes, when you have no play).
 - Card onto a Joker: takes the Joker into your hand, draws nothing, scores 0 (1 is a setting); any board Joker can be taken.
 - Deck: 4 of each rank and 4 Jokers (both settings). Discarded cards leave the game (default) or go back into the deck.
-- With no play you may end your turn for free; two ends in a row, or all 13 slots filled, end the match.
+- With no play you may end your turn for free. The match ends only when all 13 slots are filled (confirmed); a Joker on the board counts as a card there.
 
 ## How it decides
 - Expectimax search: every unknown draw is averaged by its exact odds (cards not on the board, in either hand, or in the discards), and the House picks the reply that is worst for you (or the most points now, a setting).
@@ -48,6 +48,6 @@ Live mode smooths out flicker: while the board and the turn stay the same, a han
 Every change of the game is recorded in your browser: each scan, each "Did this", and your own edits, with the advice shown at that moment. Each card is marked by how it got there: plain = read with confidence, `~` = read but not sure, `?` = not recognised (left out of the advice), `*` = entered or corrected by hand. Each entry is checked against the one before: a board card that vanishes or changes, a card played that was in neither hand, more copies of a card than the deck holds, or several cards appearing at once (missed steps) marks it **needs review**, and a scan that needs review keeps a small picture of the screen. Correcting a `?` later fills it in on the earlier entries too. Add a note to any entry to say what really happened. **Download log** saves everything (entries, legend, settings, pictures) as one JSON file to send in when a match needs checking. A cleared board, three or more board cards gone at once, or New game starts a new match in the log.
 
 ## Develop
-No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` checks the engine against an independent brute-force solver (plays, single trades, ending the turn, Trade All) and the trading rules. `node tests/calibrate.js` re-measures the win-chance table.
+No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` checks the engine against an independent brute-force solver (plays, single trades, ending the turn, Trade All) and the trading rules. `node tests/calibrate.js` re-measures the win-chance table. `node tests/selfplay.js A B games` plays full matches between two strategies (greedy, holdjk, deny, denyhold, capfirst, tradeearly, solver1–4) and prints who finishes ahead.
 
 Not affiliated with or endorsed by Digital Extremes. Warframe and Portau belong to Digital Extremes.

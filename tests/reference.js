@@ -19,7 +19,7 @@ function leaf(s,p,o){const x=s.sc[0]-s.sc[1]+o.jb*(s.h[0][J]-s.h[1][J]);if(o.obj
   const e=s.b.filter(v=>!v).length,z=x+(p===0?1:-1)*CAL.mu[e],sd=CAL.sd[e],lo=Phi((z-0.5)/sd),hi=Phi((z+0.5)/sd);return lo+o.tie*(hi-lo)}
 const pick=p=>p===0?Math.max:Math.min;
 const ev=(list,f)=>list.reduce((a,[pr,n])=>a+pr*f(n),0);
-function value(s,p,d,o){if(s.b.every(x=>x)||s.passes>=2)return term(s,o);
+function value(s,p,d,o){if(s.b.every(x=>x))return term(s,o);
   if(d===0)return leaf(s,p,o);
   const ms=legal(s.b,s.h[p],o.cap);
   const pass=n=>{const c=structuredClone(n);c.passes++;return value(c,1-p,d-1,o)};

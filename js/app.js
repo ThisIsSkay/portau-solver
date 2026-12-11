@@ -23,7 +23,7 @@ const sg=x=>{const r=Math.round(x*10)/10;return (r>0?'+':r<0?'−':'±')+Math.ab
 const pc=x=>Math.round(x*100)+'%';
 const cls=x=>x>=0.05?'pos':x<=-0.05?'neg':'';
 const mvText=m=>m.cap?`${R[m.c]} onto the Joker at ${R[m.s]}`:m.c===13?`Joker at ${R[m.s]}`:`${R[m.c]} at ${R[m.s]}`;
-const over=()=>S.b.every(x=>x)||S.ps>=2;
+const over=()=>S.b.every(x=>x);
 const comp=()=>({copies:S.cr,jokers:S.cj});
 const limit=r=>r===13?S.cj:S.cr;
 const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?0:0.5,
@@ -75,7 +75,7 @@ function optText(x,me){
   if(x.type==='end')return 'End turn';return 'Trade All & End Turn'}
 function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
-  if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">${S.ps>=2?'Both sides ended their turn in a row.':'All 13 slots are filled.'}</div>`;
+  if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">All 13 slots are filled.</div>`;
     $('out').innerHTML='<p class="note">Press New game to start again.</p>';$('mvTitle').textContent='Game over';$('verdict').classList.remove('busy');return}
   const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1];
   const hs=sum(st.h[0]),deckLeft=st.dn>0&&sum(st.dk)>0,os=sum(st.h[1]);
@@ -118,7 +118,7 @@ function analyse(){
   const nowTxt=x=>x.type==='play'?(x.m.cap?`${S.cap?'+'+S.cap:'0'}, takes Joker`:'+'+x.m.pts):x.type==='trade'?'−'+tcN:x.type==='all'?(acN?'−'+acN:'0'):'0';
   const what=x=>x.type==='play'?(x.hn?`then ${me?'House':'you'} +${x.hn.pts} at ${R[x.hn.s]}`:`${me?'House':'you'} can't score next`):
     x.type==='trade'?`${pc(x.hit)} the new card is playable; same turn continues`:
-    x.type==='all'?`new hand, turn ends; ${pc(x.hit)} it has a play`:x.endsGame?'game ends now (other side just ended)':'turn passes, no cost';
+    x.type==='all'?`new hand, turn ends; ${pc(x.hit)} it has a play`:'turn passes, no cost';
   const valTxt=x=>win?pc(x.v):sg(x.edge),valCls=x=>win?'':cls(x.edge);
   $('mvTitle').textContent=(me?'Your':"The House's")+' options, best first';
   $('out').innerHTML=warn+`<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Now</th><th>What happens</th><th class="n">${win?(me?'Win chance':'House win chance'):(me?'Edge':'House edge')}</th><th></th></tr></thead><tbody>`+
