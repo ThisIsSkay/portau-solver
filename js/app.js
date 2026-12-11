@@ -72,7 +72,8 @@ function render(){save();
   const my=++token;setTimeout(()=>{if(my===token)analyse()},0)}
 function optText(x,me){
   if(x.type==='play')return mvText(x.m);
-  if(x.type==='trade')return `Trade ${x.dead?'a dead card'+(x.c<13?' ('+R[x.c]+')':''):'your '+R[x.c]}`;
+  if(x.type==='trade'){const fresh=S.fr[S.turn].includes(x.c);
+    return `Trade ${x.dead?'a dead card'+(x.c<13?' ('+R[x.c]+')':''):'your '+R[x.c]}${fresh?' (not the one just drawn)':''}`}
   if(x.type==='end')return 'End turn';return 'Trade All & End Turn'}
 function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
@@ -192,12 +193,29 @@ $('dp').onchange=e=>{S.dp=+e.target.value;render()};
 $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
+// A trade made in the game shows up only as a score drop: same turn, same board, the mover's score down by whole
+// trade costs. Each new card in that hand is then marked as drawn this turn (it can be played, not traded), and the
+// traded cards go to the discards. When the same rank comes back, the hand looks unchanged: the rank the advice said
+// to trade is marked instead (or a dead card when there was no such advice).
+function tradeRank(p,c,old){const a=lastRes[0];
+  if(a&&a.type==='trade'&&S.turn===p){if(a.dead){const d=old.find(r=>r<13&&S.b[r]===1&&c[r]>0);if(d!==undefined)return d}else if(c[a.c]>0)return a.c}
+  const d=old.find(r=>r<13&&S.b[r]===1&&c[r]>0);return d===undefined?null:d}
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
-  if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screenconst old=S.h.map(h=>h.slice());
+  const old=S.h.map(h=>h.slice()),oldSc=S.sc.slice(),oldB=S.b.join(),oldTurn=S.turn;
+  if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screen
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
+  const seen=[0,0];
+  if(r.scores&&r.turn===oldTurn&&S.b.join()===oldB&&S.tc>0){const p=oldTurn,v=r.scores[p];
+    if(v!=null){const drop=oldSc[p]-v;if(drop>=S.tc&&drop%S.tc===0&&drop/S.tc<=4)seen[p]=drop/S.tc}}
   for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
     if(S.pf===p&&S.pfN>0){const o=counts(old[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
+    let k=seen[p];
+    if(k){const o=counts(old[p]),n=counts(S.h[p]),inn=[],out=[];
+      for(let x=0;x<14;x++){for(let i=n[x];i<o[x];i++)out.push(x);for(let i=o[x];i<n[x];i++)inn.push(x)}
+      for(const x of inn){if(!k)break;if(c[x]>0){c[x]--;fr.push(x);k--}}
+      while(k>0){const g=tradeRank(p,c,old[p]);if(g==null)break;c[g]--;fr.push(g);out.push(g);k--}
+      for(const x of out.slice(0,seen[p])){if(!S.rc)S.disc[x]++;if(S.dn!=null&&S.dn>0)S.dn--;if(S.tl[p]!=null)S.tl[p]=Math.max(0,S.tl[p]-1)}}
     S.fr[p]=fr}
   render()}};
 logSrc='load';render();

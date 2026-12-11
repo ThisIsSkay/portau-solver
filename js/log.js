@@ -12,7 +12,8 @@ const LEGEND={
   score:'you-house. score_from_screen says whether they were read from the game (both/you only/House only) or typed in by the player (no; typed scores can lag behind).',
   advice:'What the page recommended for this exact state, best first, with depth = plays looked ahead.',
   problems:'Rules check against the previous entry; any problem flags the entry "needs review".',
-  notes:'Softer remarks (often scores not updated yet); they do not flag the entry.'};
+  notes:'Softer remarks (often scores not updated yet); they do not flag the entry.',
+  drawn_this_turn:'Cards drawn this turn by trading: they can be played but not traded again until the next turn.'};
 let E=[],P={},pending=null,timer=null,lastAdvice=null,saveT=null;
 try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))E=x}catch(e){}
 try{const x=JSON.parse(localStorage.getItem(PKEY));if(x&&typeof x==='object')P=x}catch(e){}
@@ -73,6 +74,8 @@ function check(prev,cur,set){
       if(ds!==-set.tc)notes.push(`${who(p)} score ${ds>=0?'+':''}${ds} for a trade that costs ${set.tc}`)}
     else if(out.length===1&&!inn.length&&ds===-set.tc)events.push(`${who(p)} traded ${R[out[0]]} (new card not entered yet)`);
     else if(out.length&&!inn.length&&cur.h[p].length===0)events.push(`${who(p)} traded all (${out.map(r=>R[r]).join(' ')})`);
+    else if(!out.length&&!inn.length&&ds<0&&set.tc>0&&ds%set.tc===0&&cur.turn===prev.turn&&cur.turn===p){const k=-ds/set.tc;
+      events.push(`${who(p)} traded ${k===1?'a card':k+' cards'} and drew the same rank back${cur.fr&&cur.fr[p]&&cur.fr[p].length?' (marked as drawn: '+cur.fr[p].map(r=>R[r]).join(' ')+')':''}`)}
     else{if(inn.length)events.push(`${who(p)} hand + ${inn.map(r=>R[r]).join(' ')}`);if(out.length)events.push(`${who(p)} hand − ${out.map(r=>R[r]).join(' ')}`)}}
   for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds<0&&!events.some(e=>e.startsWith(who(p)+' traded')))notes.push(`${who(p)} score went down by ${-ds} with no trade seen`)}
   if(placed.length===1&&!(cur.scoreRead&&cur.scoreRead.every(Boolean))&&cur.sc[0]===prev.sc[0]&&cur.sc[1]===prev.sc[1])notes.push('Scores unchanged after a play (not updated yet?)');
@@ -85,7 +88,7 @@ function add(S,src,meta){
   // a new match: the board was cleared, or 3+ board cards are gone at once (another game; 1-2 = a misread, flagged below)
   if(prev&&prev.match===m&&prev.b.some(x=>x)&&(S.b.every(x=>x===0)||S.b.filter((x,i)=>prev.b[i]&&!x).length>=3))m++;
   const set=settingsOf(S),setS=JSON.stringify(set);
-  const e={n:(prev?prev.n:0)+1,match:m,time:new Date().toISOString(),src,turn:S.turn,sc:S.sc.slice(),b:S.b.slice(),h,disc:S.disc?S.disc.slice():null,ps:S.ps,sig:sigOf(S)};
+  const e={n:(prev?prev.n:0)+1,match:m,time:new Date().toISOString(),src,turn:S.turn,sc:S.sc.slice(),b:S.b.slice(),h,disc:S.disc?S.disc.slice():null,fr:S.fr?S.fr.map(x=>x.slice()):null,ps:S.ps,sig:sigOf(S)};
   if(!prev||prev.match!==m||prev.setS!==setS){e.settings=set}e.setS=setS;
   if(meta&&meta.action)e.action=meta.action;
   e.scoreRead=meta&&meta.scoreRead?meta.scoreRead.slice():prev&&prev.match===m&&prev.sc.join()===S.sc.join()?prev.scoreRead:null;
@@ -120,6 +123,7 @@ function exportObj(){return {format:'portau-log',version:1,exported:new Date().t
   entries:E.map(e=>{const o={n:e.n,match:e.match,time:e.time,src:e.src,turn:who(e.turn),score:e.sc.join('-'),board:boardTxt(e.b),
       you:e.h[0].map(txtCard).join(' '),house:e.h[1].map(txtCard).join(' ')};
     o.score_from_screen=e.scoreRead?(e.scoreRead[0]&&e.scoreRead[1]?'both':e.scoreRead[0]?'you only':e.scoreRead[1]?'House only':'no'):'no';
+    if(e.fr&&e.fr.some(x=>x.length))o.drawn_this_turn=e.fr.map((x,p)=>x.length?who(p)+': '+x.map(r=>R[r]).join(' '):'').filter(Boolean).join('; ');
     if(e.disc&&e.disc.some(x=>x))o.discards=e.disc.flatMap((k,i)=>Array(k).fill(R[i])).join(' ');
     for(const k of ['action','events','problems','notes','advice','settings','pic','note'])if(e[k]!==undefined&&!(Array.isArray(e[k])&&!e[k].length))o[k]=e[k];
     if(e.problems&&e.problems.length)o.needs_review=true;return o}),

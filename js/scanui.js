@@ -68,7 +68,7 @@ function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could no
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
   if(!auto){applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} ${scoreMsg(r)}`);return}
   // live: apply once the same reading is seen twice in a row and it changed
-  const sig=JSON.stringify([r.board,r.hands,r.turn]);
+  const sig=JSON.stringify([r.board,r.hands,r.turn,scoreVals(r)]);   // scores too: a trade that draws the same rank changes only the score
   if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
   // the board and turn are always applied, so a card that is not recognised never leaves an old board on screen
   if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(fixBoard(r));applyRead(st.r,'scan-live');
