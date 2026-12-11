@@ -275,6 +275,10 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
       if(cb)for(const ix of [-0.04,0.03])for(const iy of [-0.05,0.02]){const g2=glyph(f,cx,cy,w,h,[cb.x+cb.w*ix,cb.y+cb.h*iy,cb.x+cb.w*0.3,cb.y+cb.h*0.32]);
         if(!g2)continue;const c2=classify(g2,lib);if(!gl||c2.d<cl.d||(cl.rank==null&&c2.rank!=null)){gl=g2;cl=c2}}}
     if(!gl){gl=glyph(f,cx,cy,w,h);cl=classify(gl,lib)}
+    // your fan of cards can sit a little left or right of its usual place (seen after trades): when the usual corner
+    // window finds no rank, look a little to each side, nearest first, and keep the first rank found
+    if(p===0&&cl.rank==null)for(const dx of [-0.15,0.12,-0.3]){const X=cx+w*dx,g2=glyph(f,X,cy,w,h);if(!g2)continue;const c2=classify(g2,lib);
+      if(c2.rank!=null){gl=g2;cl={...c2,shifted:true};break}}
     // Joker: its corner reads J-O-K-E-R down one column, which the rank reader can mistake for a J or miss altogether
     if(wf<0.6){let n=0;if(p===0)n=letterStack(f,cx-w*0.66,cy-h*0.66,cx-w*0.02,cy-h*0.02,h);
       else{const c=cardBox(f,cx,cy,w,h);if(c)n=letterStack(f,c.x-c.w*0.05,c.y-c.h*0.05,c.x+c.w*0.4,c.y+c.h*0.75,c.h)}
@@ -283,6 +287,11 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
     if(!gl&&cl.rank==null&&whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35,130)<0.3)return empty();   // cards are 0.45+ here, even small artwork ones
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
+  // a shifted window must not have read the neighbouring card's corner
+  const mine=res.boxes.filter(b=>b.kind==='hand'&&b.p===0);
+  for(const b of mine)if(b.cl&&b.cl.shifted&&b.box)for(const o of mine){if(o===b||!o.box)continue;
+    const ix=Math.min(b.box.x+b.box.w,o.box.x+o.box.w)-Math.max(b.box.x,o.box.x),iy=Math.min(b.box.y+b.box.h,o.box.y+o.box.h)-Math.max(b.box.y,o.box.y);
+    if(ix>0&&iy>0&&ix*iy>0.3*b.box.w*b.box.h){b.cl={rank:null,d:1,guess:b.cl.guess};const k=mine.filter(x=>!x.empty).indexOf(b);if(k>=0)res.hands[0][k]=null;break}}
   res.scores=readScores(f,pose);
   // whose turn: find the PLAYING label; fall back to the fixed label boxes
   let tr=pose&&readTurn(f,pose,hint&&hint.labelM);if(!tr&&pose&&hint&&hint.labelM)tr=readTurn(f,pose);
