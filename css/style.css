@@ -106,3 +106,5 @@ tr.shallow td{opacity:.55}
 .lgs{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;opacity:.85;overflow-wrap:anywhere}
 .lgp{color:light-dark(#b8361a,#ff8a6e);font-weight:600}
 .lgn{color:light-dark(#8a5d00,#e0aa2a)}
+
+ol.qr{margin:8px 0 0;padding-left:20px}ol.qr li{margin:6px 0}

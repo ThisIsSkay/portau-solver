@@ -29,6 +29,16 @@ Everything runs in your browser. Nothing is uploaded.
 - The look-ahead deepens in steps (2, 4, 6 plays) in the background and shows its answer after each step. Every play is searched to the same depth; trades well behind after a shorter look are not searched deeper (shown faded). Inside the look-ahead a side with no play trades one card if it can, else ends its turn; further trades and Trade All are weighed at the current turn only.
 - Limits: the win chance is a model estimate, not a guarantee; the House's real decision rules are unknown.
 
+## Quick rules (playing without the tool)
+Found by playing thousands of full matches between strategies (`tests/playbook.js`):
+1. **Clear one junk card.** With 1+ points, before you play, trade away one dead card (its slot is filled) or a second copy of a rank you hold. One trade a turn; never trade a card just because it scores only 2.
+2. **Points minus reply.** For each play: its points, minus the most the House could score straight after (its hand is face up, Jokers count). Pick the highest. Above all, don't leave the House an equal-gap 7.
+3. **Save Jokers for 7s.** Play a Joker only for 7, or when it is your only play.
+4. **Capture a Joker as a last resort**, only when every other play leaves the House ahead on that exchange.
+5. **Ties: play nearer the ends** (A or K side).
+
+These win about 75% against a player who always grabs the most points and about 66% against a House that plays like the one seen in logged matches (it always took the most points now and kept its Joker on ties). The tool's own advice does better: it times trades and looks several turns ahead.
+
 ## Reading the game screen
 The page can read the board, both hands and whose turn it is straight from Warframe, in your browser:
 - **Live scan** (Chrome or Edge on PC): click it, pick the Warframe window, and the solver follows the game. Use Windowed or Borderless mode; exclusive Full Screen captures black.

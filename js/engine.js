@@ -53,7 +53,37 @@ function canTradeAll(st,p,opt){return deckTot(st)>0&&st.sc[p]>=(opt.allCost||0)}
 function Phi(z){const t=1/(1+0.2316419*Math.abs(z)),d=0.3989422804*Math.exp(-z*z/2);
   const q=d*t*(0.31938153+t*(-0.356563782+t*(1.781477937+t*(-1.821255978+t*1.330274429))));return z>0?1-q:q}
 function term(st,opt){const D=st.sc[0]-st.sc[1];return opt.obj==='win'?(D>0?1:D<0?0:opt.tie):D}
-function leaf(st,p,opt){let j0=st.h[0][J],j1=st.h[1][J];const tot=deckTot(st);
+// Learned leaf (opt.leaf==='learned'): chance that the side to move wins, by logistic weights per number of empty slots
+// (1..13), fitted by tests/learn-leaf on positions from 80,000 self-played matches. Features per side: Jokers held
+// (plus the chance an owed draw is a Joker), dead cards, extra copies of a rank, live ranks, captures available,
+// best points now, 7-slots it can fill, can trade (score >= 1); then owed draws; then a constant.
+const LW=[null,
+  [0.4578,-0.1396,-0.0175,-0.1283,-0.2453,0.4025,0.4632,-0.0028,-0.0508,-0.0453,0.1355,0.1545,-0.0583,0.2049,-0.2623,1.2274,-0.1956,0,0,-0.1558],
+  [0.3824,0.191,-0.0673,-0.1679,0.1124,0.0334,0.1329,0.7706,-0.2439,-0.4667,0.2321,0.3476,-0.0448,0.1362,-0.1215,0.2176,-0.0314,0,0,0.017],
+  [0.3075,0.2916,-0.2604,-0.4006,0.0232,-0.2533,0.1038,0.4974,0.5495,-0.5655,0.1952,0.2202,-0.1961,0.3192,0.0181,-0.1797,0.047,0,0,-0.0865],
+  [0.2779,0.3834,-0.1341,-0.198,0.1027,-0.1052,0.1042,0.3574,-0.0591,-0.5763,0.3364,0.3984,-0.0046,0.2976,0.0032,-0.1137,-0.5453,0,0,0.0385],
+  [0.2502,0.3459,-0.2994,-0.2967,-0.0531,-0.234,0.0756,0.3174,0.7736,-0.6333,0.2029,0.2175,-0.0904,0.2025,-0.0043,-0.114,-0.0342,0,0,-0.0758],
+  [0.2367,0.391,-0.1849,-0.2241,0.0221,-0.0752,0.1181,0.1988,0.5719,-0.6145,0.2852,0.3002,0.0332,0.2476,-0.0042,-0.1102,-0.8572,0,0,0.001],
+  [0.2243,0.4714,-0.155,-0.1617,0.0392,-0.1644,0.1028,0.157,0.2289,-0.5217,0.3096,0.3194,0.0865,0.1176,-0.0214,-0.0969,-0.6992,0,0,0.0485],
+  [0.2139,0.4437,-0.1633,-0.1545,0.0474,-0.0228,0.1277,0.1023,-0.4028,-0.5585,0.2979,0.3094,0.1246,0.1441,-0.0224,-0.0484,-0.2426,0,0,0.0433],
+  [0.2119,0.4092,-0.1773,-0.1286,-0.0016,-0.0244,0.1297,0.0811,-0.4969,-0.5264,0.2785,0.2649,0.0848,0.0134,-0.0331,-0.0638,0.1593,0,0,0.0254],
+  [0.2129,0.3948,-0.2571,-0.1935,0.0044,0.3258,0.1773,-0.1212,-0.5026,-0.565,0.2308,0.2038,0.0791,0.1747,-0.0715,0.0995,0.3358,0,0,-0.0128],
+  [-0.4646,0.3948,-0.2696,-0.2186,-0.0511,0.1804,0.1757,-0.1217,-0.0361,-0.5848,0.2369,0.1953,0.0081,0.2116,-0.08,0.168,0.2403,0,0,-0.0361],
+  [0.0233,0.5326,-0.2895,-0.248,-0.0417,0,-0.0233,0,0,-0.5755,0.279,0.2068,0.0431,0,-0.0233,0,-0.0117,0,0,-0.0117],
+  [0,0.4917,0,-0.3082,-0.1259,0,0.0288,0,0,-0.4463,0,0.3566,0.1473,0,0.0288,0,0,0,0,0.0144]];
+const LP=new Float64Array(13);
+// one side's features, added into z with weights w from offset o
+function sideZ(b,h,sc,jx,w,o){let dead=0,dup=0,lv=0,cap=0,best=0,n7=0;const jk=h[J]+jx;
+  for(let r=0;r<13;r++){const c=h[r];if(!c)continue;if(b[r]===1)dead+=c;else{lv++;dup+=c-1;if(b[r]===2)cap++}}
+  for(let i=0;i<13;i++){const q=LP[i];if(!q||!(h[i]||h[J]))continue;if(q>best)best=q;if(q===7)n7++}
+  return w[o]*jk+w[o+1]*dead+w[o+2]*dup+w[o+3]*lv+w[o+4]*cap+w[o+5]*best+w[o+6]*n7+(sc>=1?w[o+7]:0)}
+function leafL(st,p){const b=st.b,tot=deckTot(st),pj=tot?st.dk[J]/tot:0,A=p,B=1-p,w=LW[empties(b)];
+  // points each empty slot would score now (0 = filled)
+  let L=-1;for(let i=0;i<13;i++){if(b[i]){L=i;LP[i]=0;continue}let R=-1;for(let k=i+1;k<13;k++)if(b[k]){R=k;break}
+    LP[i]=L<0||R<0?2:(i-L)===(R-i)?7:4}
+  const z=w[0]*(st.sc[A]-st.sc[B])+sideZ(b,st.h[A],st.sc[A],st.pd[A]*pj,w,1)+sideZ(b,st.h[B],st.sc[B],st.pd[B]*pj,w,9)+w[17]*st.pd[A]+w[18]*st.pd[B]+w[19];
+  const v=1/(1+Math.exp(-z));return p===0?v:1-v}
+function leaf(st,p,opt){if(opt.leaf==='learned'&&opt.obj==='win'&&opt.tie===0.5)return leafL(st,p);let j0=st.h[0][J],j1=st.h[1][J];const tot=deckTot(st);
   if(tot){const pj=st.dk[J]/tot;j0+=st.pd[0]*pj;j1+=st.pd[1]*pj}   // owed draws that were never resolved
   const x=st.sc[0]-st.sc[1]+opt.jb*(j0-j1);
   if(opt.obj!=='win')return x;
