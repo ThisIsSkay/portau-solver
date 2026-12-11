@@ -28,7 +28,7 @@
   <div class="panel"><h2>Score and settings</h2>
    <div class="row"><label for="s0">You<input id="s0" type="number" min="0" inputmode="numeric"></label><label for="s1">House<input id="s1" type="number" min="0" inputmode="numeric"></label><label for="dn">Cards in deck<input id="dn" type="number" min="0" max="99" placeholder="unknown"></label></div>
    <div class="row" style="margin-top:12px"><label for="ob">Aim for<select id="ob"><option value="win">Best chance to win (a tie counts half)</option><option value="win0">Best chance to win (a tie counts as a loss)</option><option value="points">Biggest points lead</option></select></label>
-   <label for="dp">Look ahead<select id="dp"><option value="2">2 plays: you + reply</option><option value="4">4 plays: two full rounds</option><option value="6">6 plays: deep (slower early)</option></select></label>
+   <label for="dp">Look ahead<select id="dp"><option value="2">2 plays: you + reply</option><option value="4">4 plays: two full rounds</option><option value="6">6 plays: as deep as fits in ~2.5 s</option></select></label>
    <label for="hm">Assume the House<select id="hm"><option value="best">plays its best reply</option><option value="greedy">grabs the most points now</option></select></label></div>
    <details class="rules"><summary>Rules <span class="note">(confirmed rules are fixed; unconfirmed ones are settings)</span></summary>
     <p class="note"><b>Confirmed in game:</b> 4 cards per hand. A single trade costs points and needs at least that many points (never below 0; none at 0 points). You may trade with a playable hand, each card you held at the start of the turn once. A card drawn this turn can be played but not traded. A hand can hold 3+ Jokers.</p>
