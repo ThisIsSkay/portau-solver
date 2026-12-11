@@ -27,7 +27,7 @@ const over=()=>S.b.every(x=>x);
 const comp=()=>({copies:S.cr,jokers:S.cj});
 const limit=r=>r===13?S.cj:S.cr;
 const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?0:0.5,
-  tc:S.tc,recycle:!!S.rc,allCost:S.ac,tradeDepth:2});
+  tc:S.tc,recycle:!!S.rc,allCost:S.ac,tradeDepth:2,leaf:'learned'});
 // Cards seen: board, both hands, and discards that left the game.
 function seen(){const c=counts([...S.h[0],...S.h[1]]);S.b.forEach((x,i)=>{if(x===1)c[i]++;if(x===2)c[13]++});
   if(!S.rc)for(let i=0;i<14;i++)c[i]+=S.disc[i];return c}

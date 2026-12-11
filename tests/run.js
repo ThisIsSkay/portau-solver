@@ -64,4 +64,12 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
  const b=Array(13).fill(0);b[0]=1;b[6]=1;let mono=true,prev=-1;
  for(let D=-20;D<=20;D++){const v=E.leaf({...s,b,sc:[10+D,10],dk:E.deckFrom(b,Z(),Z())},0,{obj:'win',tie:0.5,jb:3});if(v<prev)mono=false;prev=v}
  ok(mono&&prev>0.9,'win chance rises with the lead');}
+// 5b. Learned leaf: a chance in 0..1, rising with the lead at every number of empty slots, same answer from either side
+{let mono=true,range=true,sym=true;const L={obj:'win',tie:0.5,jb:3,leaf:'learned'};
+ for(let e=1;e<=13;e++){const b=Array(13).fill(1);for(let i=0;i<e;i++)b[(i*5)%13]=0;
+  const h=[Z(),Z()];h[0][3]=1;h[0][13]=1;h[1][8]=2;let prev=-1;
+  for(let D=-20;D<=20;D++){const st={b,h,sc:[20+D,20],pd:[0,0],dk:E.deckFrom(b,h[0],h[1]),dn:Infinity,passes:0};
+   const v0=E.leaf(st,0,L),v1=E.leaf(st,1,L);if(v0<prev-1e-12)mono=false;prev=v0;if(!(v0>=0&&v0<=1))range=false;
+   const sw={...st,h:[h[1],h[0]],sc:[20,20+D]};if(Math.abs(E.leaf(sw,1,L)-(1-v0))>1e-9)sym=false}}
+ ok(mono&&range&&sym,'learned win chance: 0..1, rises with the lead, same from either side')}
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);
