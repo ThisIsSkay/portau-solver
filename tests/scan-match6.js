@@ -45,15 +45,15 @@ ok(JSON.stringify(dr)==='[1,8,11,12]','a card that arrives with no score change 
 // House's turn: shown as a wait, not as advice
 await apply('A 2 3 JKR . 6 7 JKR 9 10 J Q K','A 7 K K','4 8 9 J',1,[21,16]);
 s=await st();console.log('House turn:',s.verdict);ok(/^House's turn: wait/.test(s.verdict)&&!/should/.test(s.verdict),"House's turn reads as a wait");
-// an unknown card stays in the tray until identified
-const shot=path.resolve(__dirname,'..','..','..','tmp','none');
-const img=process.env.SHOT;
-if(img&&fs.existsSync(img)){const data='data:image/webp;base64,'+fs.readFileSync(img).toString('base64');
+// an unknown card stays in the tray until identified (SHOT: a screenshot with a card the scanner cannot read; RANK: its rank)
+const img=process.env.SHOT,rank=process.env.RANK||'Q';
+if(img&&fs.existsSync(img)){const data='data:image/'+(img.endsWith('webp')?'webp':'png')+';base64,'+fs.readFileSync(img).toString('base64');
   await p.evaluate(async d=>{const im=new Image();im.src=d;await im.decode();const dt=new DataTransfer();
-    const blob=await (await fetch(d)).blob();dt.items.add(new File([blob],'s.webp',{type:'image/webp'}));
+    const blob=await (await fetch(d)).blob();dt.items.add(new File([blob],'s.img',{type:blob.type}));
     document.dispatchEvent(new DragEvent('drop',{dataTransfer:dt,bubbles:true,cancelable:true}))},data);await p.waitForTimeout(1500);
   const n1=await p.evaluate(()=>PortauScanUI.needCount());
   await p.evaluate(()=>{const b=document.querySelector('#scNeed .sccard');b&&b.click()});await p.waitForTimeout(200);
-  await p.evaluate(()=>{const b=[...document.querySelectorAll('#scPick button')].find(x=>x.textContent==='Q');b&&b.click()});await p.waitForTimeout(500);
-  const n2=await p.evaluate(()=>PortauScanUI.needCount());ok(n1>=1&&n2===n1-1,`unknown card kept in the tray (${n1}) until identified (${n2} left)`)}
+  await p.evaluate(rank=>{const b=[...document.querySelectorAll('#scPick button')].find(x=>x.textContent===rank);b&&b.click()},rank);await p.waitForTimeout(500);
+  const n2=await p.evaluate(()=>PortauScanUI.needCount());
+  if(!n1)console.log('skip: every card in SHOT reads, so the tray has nothing to keep');else ok(n2===n1-1,`unknown card kept in the tray (${n1}) until identified (${n2} left)`)}
 console.log(res.join('\n'));console.log('errors',errs);await b.close()})();

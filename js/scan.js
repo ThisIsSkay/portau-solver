@@ -285,6 +285,11 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
       // the J at the top of JOKER can pass for a J: a J corner with 3+ stacked letters is the Joker (a real J shows 2 at most)
       if(n>=4||(n>=3&&cl.rank===10))cl={rank:13,guess:13,d:0,margin:1,stack:n}}
     if(!gl&&cl.rank==null&&whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35,130)<0.3)return empty();   // cards are 0.45+ here, even small artwork ones
+    // the playable glow can wash out one side of the rank so only part of it is boxed: try the box at the usual widths
+    // for its height, held at its left, right and centre; take a match only if it is clearly the best
+    if(cl.rank==null&&gl&&gl.box)for(const wr of [0.65,0.8,0.5,0.95])for(const at of [1,0,0.5]){const b=gl.box,nw=Math.round(b.h*wr);if(nw<=b.w+1)continue;
+      const nb={x:Math.round(b.x-(nw-b.w)*at),y:b.y,w:nw,h:b.h},g2={v:inkFeat(f,nb),aspect:nb.w/nb.h,box:nb},c2=classify(g2,lib);
+      if(c2.rank!=null&&c2.d<0.24&&c2.margin>0.1&&(cl.rank==null||c2.d<cl.d)){gl=g2;cl={...c2,widened:true}}}
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
   // a shifted window must not have read the neighbouring card's corner

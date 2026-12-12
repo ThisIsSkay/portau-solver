@@ -4,7 +4,7 @@
 // entry came from a scan). Stored in this browser; "Download log" saves everything as one JSON file.
 window.PortauLog=(()=>{
 const R=['A','2','3','4','5','6','7','8','9','10','J','Q','K','JKR'];
-const KEY='portau_log_v1',PKEY='portau_logpics_v1',MAXE=1500,MAXP=30;
+const KEY='portau_log_v1',PKEY='portau_logpics_v1',CKEY='portau_logcloseups_v1',MAXE=1500,MAXP=30,MAXC=24;
 const LEGEND={
   board:'13 slots A..K, left to right. "." empty, a rank = that card, "JKR" = Joker on the slot.',
   cards:'Hand cards. Plain = read by the scanner with confidence or carried over. "~" = read but not sure. "?" = not recognised (left out of the advice). "*" = entered or corrected by hand.',
@@ -13,14 +13,17 @@ const LEGEND={
   advice:'What the page recommended for this exact state, best first, with depth = plays looked ahead.',
   problems:'Rules check against the previous entry; any problem flags the entry "needs review".',
   notes:'Softer remarks (often scores not updated yet); they do not flag the entry.',
-  drawn_this_turn:'Cards drawn this turn by trading: they can be played but not traded again until the next turn.'};
-let E=[],P={},pending=null,timer=null,lastAdvice=null,saveT=null;
+  drawn_this_turn:'Cards drawn this turn by trading: they can be played but not traded again until the next turn.',
+  closeups:'Full-size pictures of card corners the scanner could not read or was unsure of (live mode, each shape once, newest 24), with its nearest guess, the distance to it (under 0.26 counts as a match) and the shape fingerprint, so they can be added to the built-in shapes.'};
+let E=[],P={},C=[],pending=null,timer=null,lastAdvice=null,saveT=null;
 try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))E=x}catch(e){}
 try{const x=JSON.parse(localStorage.getItem(PKEY));if(x&&typeof x==='object')P=x}catch(e){}
+try{const x=JSON.parse(localStorage.getItem(CKEY));if(Array.isArray(x))C=x}catch(e){}
 const $=id=>document.getElementById(id);
 const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{
   try{localStorage.setItem(KEY,JSON.stringify(E))}catch(e){E=E.slice(-Math.floor(E.length/2));try{localStorage.setItem(KEY,JSON.stringify(E))}catch(e2){}}
-  try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e){const k=Object.keys(P);for(const id of k.slice(0,Math.ceil(k.length/2)))delete P[id];try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e2){}}},300)};
+  try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e){const k=Object.keys(P);for(const id of k.slice(0,Math.ceil(k.length/2)))delete P[id];try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e2){}}
+  try{localStorage.setItem(CKEY,JSON.stringify(C))}catch(e){C=C.slice(-Math.floor(C.length/2));try{localStorage.setItem(CKEY,JSON.stringify(C))}catch(e2){}}},300)};
 const last=()=>E[E.length-1];
 const match=()=>last()?last().match:1;
 const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,S.ps]);
@@ -121,6 +124,7 @@ function state(S,src,meta){if(src==='load')return;   // page opened: nothing cha
 function advice(S,info){lastAdvice={sig:sigOf(S),info};const l=last();if(l&&l.sig===lastAdvice.sig){l.advice=info;save();draw()}}
 function newMatch(){const l=last();if(l)l.endMarked=true;E.push({n:(l?l.n:0)+1,match:match()+1,time:new Date().toISOString(),src:'new-game',
   turn:0,sc:[0,0],b:Array(13).fill(0),h:[[],[]],sig:'',events:['New game pressed'],problems:[],notes:[]});save();draw()}
+function closeup(c){C.push({time:new Date().toISOString(),match:match(),...c});if(C.length>MAXC)C=C.slice(-MAXC);save()}
 function exportObj(){return {format:'portau-log',version:1,exported:new Date().toISOString(),page:location.href.split('#')[0],legend:LEGEND,
   entries:E.map(e=>{const o={n:e.n,match:e.match,time:e.time,src:e.src,turn:who(e.turn),score:e.sc.join('-'),board:boardTxt(e.b),
       you:e.h[0].map(txtCard).join(' '),house:e.h[1].map(txtCard).join(' ')};
@@ -129,12 +133,12 @@ function exportObj(){return {format:'portau-log',version:1,exported:new Date().t
     if(e.disc&&e.disc.some(x=>x))o.discards=e.disc.flatMap((k,i)=>Array(k).fill(R[i])).join(' ');
     for(const k of ['action','events','problems','notes','advice','settings','pic','note'])if(e[k]!==undefined&&!(Array.isArray(e[k])&&!e[k].length))o[k]=e[k];
     if(e.problems&&e.problems.length)o.needs_review=true;return o}),
-  pictures:P}}
+  pictures:P,closeups:C}}
 function download(){const blob=new Blob([JSON.stringify(exportObj(),null,1)],{type:'application/json'}),a=document.createElement('a');
   const d=new Date(),pad=x=>String(x).padStart(2,'0');a.href=URL.createObjectURL(blob);
   a.download=`portau-log-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function clear(){if(!confirm('Delete the whole match log in this browser?'))return;E=[];P={};lastAdvice=null;save();draw()}
+function clear(){if(!confirm('Delete the whole match log in this browser?'))return;E=[];P={};C=[];lastAdvice=null;save();draw()}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function draw(){const L=$('lgList');if(!L)return;const m=match(),cur=E.filter(e=>e.match===m),bad=E.filter(e=>e.problems&&e.problems.length).length;
   $('lgSum').textContent=E.length?`Match ${m}: ${cur.length} entr${cur.length===1?'y':'ies'}. ${E.length} in all, ${bad} need${bad===1?'s':''} review.`:'Nothing recorded yet. Every change of the game state is logged here.';
@@ -155,4 +159,4 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('button');if(!t
   else if(t.dataset.lgnote){const e=E.find(x=>x.n===+t.dataset.lgnote);if(!e)return;const v=prompt('Note for this entry (e.g. "House actually played 9 at 9"):',e.note||'');
     if(v!==null){e.note=v.trim()||undefined;save();draw()}}});
 document.addEventListener('DOMContentLoaded',draw);
-return {state,advice,newMatch,download,exportObj,entries:()=>E}})();
+return {state,advice,newMatch,download,exportObj,closeup,entries:()=>E}})();

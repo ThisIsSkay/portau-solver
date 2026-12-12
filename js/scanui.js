@@ -34,22 +34,45 @@ function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
 // Cards that need identifying stay in a tray (with a picture taken when they were seen) until you identify them or
 // clear the tray, so a live refresh cannot hide them before you tap. The same shape is listed once.
 let need=[];
+// the card's top-left corner (rank and suit), in frame pixels: around the mark the scanner found, else where it usually is
+function cornerRect(f,b){if(b.p===1){const c=PortauScan.cardBox(f,b.cx,b.cy,b.w,b.h);if(c)return {x:c.x-c.w*0.06,y:c.y-c.h*0.05,w:c.w*0.66,h:c.h*0.62}}
+  if(b.box){const B=b.box;return {x:B.x-B.h*1.5,y:B.y-B.h*0.7,w:B.h*4.2,h:B.h*4.8}}
+  return {x:b.cx-b.w*0.5,y:b.cy-b.h*0.7,w:b.w*0.6,h:b.h*0.75}}
+function crop(f,b,maxH,type,q){const g=cornerRect(f,b),k=Math.min(1,maxH/g.h),cv=document.createElement('canvas');cv.width=Math.max(1,Math.round(g.w*k));cv.height=Math.max(1,Math.round(g.h*k));
+  cv.getContext('2d').drawImage(f.canvas,g.x,g.y,g.w,g.h,0,0,cv.width,cv.height);return cv.toDataURL(type,q)}
+// rank marks are printed in blue or red; the green and yellow of the face-card artwork never is one
+function artInk(f,box){let n=0,g=0;for(let y=box.y|0;y<box.y+box.h;y++)for(let x=box.x|0;x<box.x+box.w;x++){const i=(y*f.W+x)*4,r=f.d[i],G=f.d[i+1],B=f.d[i+2],mn=Math.min(r,G,B);
+  if(mn>165&&Math.max(r,G,B)-mn<70)continue;n++;if(G>B+20&&G>r-40)g++}return n>4&&g/n>0.25}
 function addNeed(b,f){if(need.some(n=>n.p===b.p&&PortauScan.gdist(n.glyph,b.glyph)<0.12))return;
-  const cv=document.createElement('canvas');cv.width=40;cv.height=52;const g=b.box||{x:b.cx-b.w/2,y:b.cy-b.h/2,w:b.w,h:b.h},pad=g.h*0.4;
-  cv.getContext('2d').drawImage(f.canvas,g.x-pad*0.3,g.y-pad*0.3,g.w+pad*1.2,g.h+pad*1.2,0,0,40,52);
-  need.push({p:b.p,glyph:b.glyph,img:cv.toDataURL()});if(need.length>6)need.shift();drawNeed()}
+  need.push({p:b.p,glyph:b.glyph,img:crop(f,b,120)});if(need.length>6)need.shift();drawNeed();closeup(b,f,'not recognised')}
+// close-ups for the match log (full size, so they can be turned into built-in shapes): cards not recognised, and cards
+// read without confidence, each shape once
+let cu=[];
+function closeup(b,f,why){if(!window.PortauLog||!PortauLog.closeup||cu.some(c=>c.p===b.p&&PortauScan.gdist(c.glyph,b.glyph)<0.12))return;
+  cu.push({p:b.p,glyph:b.glyph});if(cu.length>40)cu.shift();
+  PortauLog.closeup({who:b.p===0?'You':'House',why,guess:b.cl.guess!=null?R[b.cl.guess]:null,dist:+(b.cl.d||1).toFixed(3),aspect:+b.glyph.aspect.toFixed(3),
+    v:b.glyph.v.map(x=>+x.toFixed(2)),img:crop(f,b,200,'image/jpeg',0.85)})}
 function drawNeed(){const box=$('scNeed');box.hidden=!need.length;if(!need.length){box.innerHTML='';return}
   box.innerHTML='<div class="scneedh"><b>Needs your help:</b> tap a card and pick its rank. These stay here until you do. <button id="scNeedClr">Clear</button></div><div class="sccards"></div>';
   const row=box.querySelector('.sccards');
-  need.forEach((n,i)=>{const btn=document.createElement('button');btn.className='sccard unk';const im=new Image();im.src=n.img;im.width=40;im.height=52;btn.append(im);
+  need.forEach((n,i)=>{const btn=document.createElement('button');btn.className='sccard unk';const im=new Image();im.src=n.img;im.alt="card to identify";btn.append(im);
     const t=document.createElement('span');t.textContent='?';btn.append(t);const sm=document.createElement('small');sm.textContent=n.p===0?'You':'House';btn.append(sm);
-    btn.onclick=()=>teach({kind:'hand',p:n.p,glyph:n.glyph,tray:true});row.append(btn)});
+    btn.onclick=()=>teach({kind:'hand',p:n.p,glyph:n.glyph,tray:true});row.append(btn)});   // teaching from here also fills its "?" in the log
   $('scNeedClr').onclick=()=>{need=[];drawNeed()}}
-// cards of read r to put in the tray: those not recognised, plus (live) cards whose rank the vote did not settle
-function needFrom(r,f,hands){for(const p of [0,1]){if(!hands[p].includes(null))continue;
+// how many of the reads saw the same shape at the same place (a card at rest; one sliding in changes every read)
+const seenIn=(reads,b,tol=0.08)=>reads.filter(x=>x.gl&&x.gl[b.p].some(g=>Math.abs(g.box.x+g.box.w/2-b.box.x-b.box.w/2)<b.box.h*0.3&&
+  Math.abs(g.box.y+g.box.h/2-b.box.y-b.box.h/2)<b.box.h*0.3&&PortauScan.gdist(g,b.glyph)<tol)).length;
+// cards of read r to put in the tray: those not recognised, plus (live) cards whose rank the vote did not settle.
+// Live, a shape must also turn up in at least 2 of the 4 reads before (cards caught mid-animation change every read), the
+// game must not be over (the end screen dims and moves the cards), and it must not be face-card artwork.
+function needFrom(r,f,hands,board,recent){if(board&&board.every(Boolean))return;
+  for(const p of [0,1]){if(!hands[p].includes(null))continue;
   const left=hands[p].filter(v=>v!=null);
   for(const b of r.boxes){if(b.kind!=='hand'||b.p!==p||b.empty||!b.glyph)continue;const k=b.cl.rank==null?-1:left.indexOf(b.cl.rank);
-    if(k>=0)left.splice(k,1);else addNeed(b,f)}}}
+    if(k>=0){left.splice(k,1);continue}
+    if(!b.box||artInk(f,b.box))continue;
+    if(recent&&seenIn(recent,b)<2)continue;
+    addNeed(b,f)}}}
 // conf for the match log: sure / unsure (accepted, but close to another rank) / unknown
 const confOf=b=>b.cl.rank==null?'unknown':b.cl.stack||(b.cl.d<0.18&&b.cl.margin>0.08)?'sure':'unsure';
 const confs=r=>[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty).map(confOf));
@@ -101,12 +124,16 @@ function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could no
   if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
   const unknown=show(f,r);
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
-  if(!auto){needFrom(r,f,r.hands);win=[];mem={};applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} ${scoreMsg(r)}`);return}
+  if(!auto){needFrom(r,f,r.hands,null,null);win=[];mem={};applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} ${scoreMsg(r)}`);return}
   // live: every slot, card, label and score is what at least 3 of the last 5 reads agree on (see PortauScan.vote), so a
   // read that catches a card mid-animation is outvoted; the result is applied when it differs from what is shown
-  win.push({board:r.board.slice(),hands:r.hands.map(h=>h.slice()),turn:r.turn,scores:scoreVals(r),conf:confs(r)});if(win.length>WIN)win.shift();
+  const gl=[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty&&b.glyph&&b.glyph.box).map(b=>b.glyph));
+  win.push({board:r.board.slice(),hands:r.hands.map(h=>h.slice()),turn:r.turn,scores:scoreVals(r),conf:confs(r),gl});if(win.length>WIN)win.shift();
   const v=PortauScan.vote(win,applied,AGREE,mem);if(!v)return;
-  needFrom(r,f,v.hands);
+  needFrom(r,f,v.hands,v.board,win.slice(0,-1));
+  // shapes read without confidence, seen the same in 3 reads: a close-up for the log
+  if(!v.board.every(Boolean))for(const b of r.boxes)if(b.kind==='hand'&&!b.empty&&b.glyph&&b.cl.rank!=null&&confOf(b)==='unsure'&&v.hands[b.p].includes(b.cl.rank)&&
+    b.box&&seenIn(win.slice(0,-1),b)>=2)closeup(b,f,'read without confidence as '+R[b.cl.rank]);
   const st=stabilise(fixTurn(fixBoard(v)));const sig=JSON.stringify([st.r.board,st.r.hands,st.r.turn,st.r.scores]);   // scores too: a trade that draws the same rank changes only the score
   if(sig===lastSig)return;lastSig=sig;applyRead(st.r,'scan-live');
   const unk2=st.r.hands.flat().filter(v=>v==null).length;
