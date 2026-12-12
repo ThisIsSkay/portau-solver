@@ -302,6 +302,42 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}
-return {read,frame,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,textLines,digitFeat,ddist,readScores,locate,grayDown,edges,RANKS,REF,BOARD_REF};
+// ---------- live vote ----------
+// Live reads flicker while cards slide in and out. Each board slot, each card in a hand, the turn label and each score
+// is taken as what at least K of the last reads (newest last, normally 5) agree on; until K agree, the value already
+// shown (prev) is kept. A hand is voted card by card: a rank counts c times if at least K reads saw it c or more times,
+// so one read that misreads one card never outvotes the others, even when no two reads are exactly alike.
+// A card already shown stays until K reads say it has gone. Cards no rank wins for are left as null (unknown). Reads: {board,hands,turn,scores:[you,house],conf}.
+// mem (kept between calls) holds a hand that turns up a "?" on the cards shown before for up to HOLD reads: mid-animation
+// the old card is often voted out a read or two before the new one is agreed on.
+function vote(win,prev,K=3,mem=null,HOLD=5){if(!win||win.length<(prev?K:2*K-1))return null;const last=win[win.length-1];   // nothing shown yet: wait for a full window
+  const pick=(vals,fb,abstain)=>{const m=new Map();for(const v of vals){if(abstain&&v==null)continue;m.set(v,(m.get(v)||0)+1)}
+    let best=null,bn=0;for(const [v,n] of m)if(n>bn){best=v;bn=n}
+    if(bn>=K||(abstain&&m.size===1&&bn>=2))return best;return fb};   // "not read" (null) is no vote for turn and scores
+  const board=last.board.map((_,i)=>pick(win.map(r=>r.board[i]),prev?prev.board[i]:last.board[i]));
+  const turn=pick(win.map(r=>r.turn),prev?prev.turn:last.turn,true);
+  const scores=[0,1].map(p=>pick(win.map(r=>r.scores[p]),prev?prev.scores[p]:last.scores[p],true));
+  const hands=[],conf=[],undecided=[0,0];
+  for(const p of [0,1]){const fb=(prev?prev.hands[p]:last.hands[p]).slice();
+    const size=pick(win.map(r=>r.hands[p].length),fb.length);
+    const kth=f=>win.map(f).sort((a,b)=>b-a)[K-1];
+    let h=[];const extra=[];
+    for(let r=0;r<14;r++){const n=x=>x.filter(v=>v===r).length,c=kth(x=>n(x.hands[p]));for(let i=0;i<c;i++)h.push(r);
+      // a card already shown stays until K reads say it is gone
+      const P=prev?n(prev.hands[p]):0;if(P>c&&win.filter(x=>n(x.hands[p])<P).length<K)for(let i=c;i<P;i++)extra.push(r)}
+    if(h.length>size)h=fb.filter(v=>v!=null);   // too noisy to say: keep what is shown
+    else if(h.length+extra.length<=size)h=h.concat(extra).sort((a,b)=>a-b);
+    const nulls=size-h.length;undecided[p]=Math.max(0,nulls-kth(x=>x.hands[p].filter(v=>v==null).length));
+    while(h.length<size)h.push(null);hands.push(h);
+    // confidence: the classifier's, from the newest read that has the card
+    const used=win.map(()=>[]);
+    conf.push(h.map(v=>{if(v==null)return 'unknown';for(let j=win.length-1;j>=0;j--){const H=win[j].hands[p];
+      for(let i=0;i<H.length;i++)if(H[i]===v&&!used[j].includes(i)){used[j].push(i);return win[j].conf?win[j].conf[p][i]:'sure'}}return 'sure'}))}
+  const held=[0,0];
+  if(mem&&prev){mem.n=mem.n||[0,0];for(const p of [0,1]){
+    if(!hands[p].includes(null)||prev.hands[p].includes(null)){mem.n[p]=0;continue}
+    if(++mem.n[p]<HOLD){hands[p]=prev.hands[p].slice();conf[p]=hands[p].map(()=>'sure');held[p]=1}}}
+  return {board,hands,turn,scores,conf,undecided,held,voted:true}}
+return {read,frame,vote,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,textLines,digitFeat,ddist,readScores,locate,grayDown,edges,RANKS,REF,BOARD_REF};
 })();
 if(typeof module!=='undefined')module.exports=PortauScan;
