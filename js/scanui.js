@@ -8,6 +8,7 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}};
 const R=PortauScan.RANKS;
 let applied=null,last=null,lastFrame=null,stream=null,timer=null,video=null,lastSig='',stableSig='',stableN=0,pip=null;
 const msg=t=>{$('scMsg').textContent=t};
+const PERIOD=300;   // ms between live reads (a read takes about 50-80 ms once the table is found)
 function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
   // preview with boxes
   const c=$('scView'),sc=Math.min(1,900/f.W);c.width=Math.round(f.W*sc);c.height=Math.round(f.H*sc);const x=c.getContext('2d');
@@ -26,9 +27,24 @@ function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
     const lab=b.kind==='slot'?(b.state===2?'Joker':'Card'):(b.cl.rank==null?'?':R[b.cl.rank]);
     btn.append(cv);const t=document.createElement('span');t.textContent=lab;btn.append(t);const sm=document.createElement('small');sm.textContent=who;btn.append(sm);
     btn.onclick=()=>teach(b);$('scCards').append(btn)});
+  for(const b of r.boxes)if(b.kind==='hand'&&!b.empty&&b.cl.rank==null&&b.glyph)addNeed(b,f);
   $('scCount').textContent=`${PORTAU_TEMPLATES.glyphs.length} built in, ${mine.length} learned in this browser.`;
   const unknown=r.hands.flat().filter(v=>v==null).length;
   return unknown}
+// Cards that need identifying stay in a tray (with a picture taken when they were seen) until you identify them or
+// clear the tray, so a live refresh cannot hide them before you tap. The same shape is listed once.
+let need=[];
+function addNeed(b,f){if(need.some(n=>n.p===b.p&&PortauScan.gdist(n.glyph,b.glyph)<0.12))return;
+  const cv=document.createElement('canvas');cv.width=40;cv.height=52;const g=b.box||{x:b.cx-b.w/2,y:b.cy-b.h/2,w:b.w,h:b.h},pad=g.h*0.4;
+  cv.getContext('2d').drawImage(f.canvas,g.x-pad*0.3,g.y-pad*0.3,g.w+pad*1.2,g.h+pad*1.2,0,0,40,52);
+  need.push({p:b.p,glyph:b.glyph,img:cv.toDataURL()});if(need.length>6)need.shift();drawNeed()}
+function drawNeed(){const box=$('scNeed');box.hidden=!need.length;if(!need.length){box.innerHTML='';return}
+  box.innerHTML='<div class="scneedh"><b>Needs your help:</b> tap a card and pick its rank. These stay here until you do. <button id="scNeedClr">Clear</button></div><div class="sccards"></div>';
+  const row=box.querySelector('.sccards');
+  need.forEach((n,i)=>{const btn=document.createElement('button');btn.className='sccard unk';const im=new Image();im.src=n.img;im.width=40;im.height=52;btn.append(im);
+    const t=document.createElement('span');t.textContent='?';btn.append(t);const sm=document.createElement('small');sm.textContent=n.p===0?'You':'House';btn.append(sm);
+    btn.onclick=()=>teach({kind:'hand',p:n.p,glyph:n.glyph,tray:true});row.append(btn)});
+  $('scNeedClr').onclick=()=>{need=[];drawNeed()}}
 // conf for the match log: sure / unsure (accepted, but close to another rank) / unknown
 const confOf=b=>b.cl.rank==null?'unknown':b.cl.stack||(b.cl.d<0.18&&b.cl.margin>0.08)?'sure':'unsure';
 const confs=r=>[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty).map(confOf));
@@ -50,17 +66,29 @@ function fixBoard(r){const a=applied;if(!a)return r;const n=(h,v)=>h.filter(x=>x
   return b?{...r,board:b}:r}
 function stabilise(r){const a=applied;if(!a||a.turn!==r.turn||a.board.join()!==r.board.join())return {r,held:0};
   const sc=scoreVals(r),conf=confs(r);let held=0;const hands=[];
+  const known=x=>x.filter(v=>v!=null),minus=(x,y)=>{const o=y.slice();return x.filter(v=>{const k=o.indexOf(v);if(k<0)return true;o.splice(k,1);return false})};
   for(const p of [0,1]){const now=r.hands[p],was=a.hands[p];
-    const same=(x,y)=>{const A=x.filter(v=>v!=null).sort().join(),B=y.filter(v=>v!=null).sort().join();return A===B};
-    if(sc[p]!=null&&a.scores[p]===sc[p]&&!same(now,was)&&now.filter(v=>v!=null).length<=was.filter(v=>v!=null).length+(now.length>was.length?1:0)){
-      // no point paid: keep the earlier hand (cards the earlier read did not know are taken from this read)
-      const keep=was.slice(),miss=now.filter(v=>v!=null);for(const v of keep)if(v!=null){const k=miss.indexOf(v);if(k>=0)miss.splice(k,1)}
+    const same=(x,y)=>known(x).sort().join()===known(y).sort().join();
+    // a card that vanished or turned into another rank while no point was paid is a misread; a card that only arrives
+    // (the draw after a play or a trade) is real
+    if(sc[p]!=null&&a.scores[p]===sc[p]&&minus(known(was),known(now)).length){
+      // keep the earlier hand (cards the earlier read did not know are taken from this read)
+      const keep=was.slice(),miss=known(now);for(const v of keep)if(v!=null){const k=miss.indexOf(v);if(k>=0)miss.splice(k,1)}
       for(let i=0;i<keep.length;i++)if(keep[i]==null&&miss.length)keep[i]=miss.shift();
       if(!same(keep,now))held++;hands.push(keep);conf[p]=keep.map(()=>'sure');continue}
     // fill "?" from cards of the earlier read that are missing now
-    const pool=was.filter(v=>v!=null);for(const v of now)if(v!=null){const k=pool.indexOf(v);if(k>=0)pool.splice(k,1)}
+    const pool=known(was);for(const v of now)if(v!=null){const k=pool.indexOf(v);if(k>=0)pool.splice(k,1)}
     hands.push(now.map((v,i)=>{if(v==null&&pool.length){held++;conf[p][i]='sure';return pool.shift()}return v}))}
   return {r:{...r,hands,conf},held}}
+// Every play ends a turn. Right after a play the board already shows the new card while the game's turn label still
+// shows the player who made it, so the page would ask that player to play again. Each card that lands on the board
+// (or covers a Joker) passes the turn whatever the label says, until the label agrees (or 4 seconds pass).
+let turnHold=null;
+function fixTurn(r){const a=applied;if(!a||!(a.turn===0||a.turn===1))return r;let k=0;
+  for(let i=0;i<13;i++){if(!a.board[i]&&r.board[i])k++;else if(a.board[i]===2&&r.board[i]===1)k++}
+  if(k){const t=k%2?1-a.turn:a.turn;turnHold=r.turn===t?null:{t,until:Date.now()+4000};return r.turn===t?r:{...r,turn:t}}
+  if(turnHold){if(r.turn===turnHold.t||Date.now()>turnHold.until){turnHold=null;return r}return {...r,turn:turnHold.t}}
+  return r}
 function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could not read that image.');return}
   const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text,auto&&last?last.pose:null);
   if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
@@ -71,7 +99,7 @@ function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could no
   const sig=JSON.stringify([r.board,r.hands,r.turn,scoreVals(r)]);   // scores too: a trade that draws the same rank changes only the score
   if(sig===stableSig)stableN++;else{stableSig=sig;stableN=1}
   // the board and turn are always applied, so a card that is not recognised never leaves an old board on screen
-  if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(fixBoard(r));applyRead(st.r,'scan-live');
+  if(stableN===2&&sig!==lastSig){lastSig=sig;const st=stabilise(fixTurn(fixBoard(r)));applyRead(st.r,'scan-live');
     const unk2=st.r.hands.flat().filter(v=>v==null).length;
     msg(unk2?`Live: ${unk2} card${unk2>1?'s':''} in hand not recognised and left out of the advice. Tap the red card below and pick its rank.`:`Live: following the game. Last read ${new Date().toLocaleTimeString()}. ${scoreMsg(st.r)}`)}}
 function teach(b){const box=$('scPick');box.hidden=false;
@@ -79,6 +107,7 @@ function teach(b){const box=$('scPick');box.hidden=false;
   box.innerHTML=`<b>${b.kind==='slot'?'Board slot '+R[b.i]:(b.p===0?'Your':"House's")+' card'}: what is it?</b><div class="pick">${opts.map(([v,l])=>`<button data-r="${v}">${l}</button>`).join('')}<button data-r="x">Cancel</button></div>`;
   box.onclick=e=>{const t=e.target.closest('button');if(!t)return;box.hidden=true;if(t.dataset.r==='x')return;const r=+t.dataset.r;
     if(b.glyph){mine.push({r,src:b.kind==='slot'?2:b.p,aspect:+b.glyph.aspect.toFixed(3),v:b.glyph.v.map(x=>+x.toFixed(2))});save()}
+    if(b.glyph&&b.kind==='hand'){need=need.filter(n=>!(n.p===b.p&&PortauScan.gdist(n.glyph,b.glyph)<0.12));drawNeed()}
     if(b.kind==='slot')last.board[b.i]=r===13?2:1;else{const res=PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text);last=res}
     const unk=show(lastFrame,last);applyRead(last,'scan-corrected',b.kind==='hand'?{p:b.p,r}:null);lastSig='';
     msg(unk?`Learned. ${unk} more to identify.`:'Learned. All cards recognised.')}}
@@ -90,12 +119,14 @@ document.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.
 document.addEventListener('drop',e=>{const file=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(!file)return;e.preventDefault();
   const img=new Image();img.onload=()=>{scan(img,false);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(file)});
 async function startLive(){if(!navigator.mediaDevices?.getDisplayMedia){msg('This browser cannot capture a window. Use Chrome or Edge on a PC, or upload/paste screenshots instead.');return}
-  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:5},audio:false})}catch(e){msg('Screen capture was not started.');return}
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:10},audio:false})}catch(e){msg('Screen capture was not started.');return}
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play().catch(()=>{});
   stream.getVideoTracks()[0].addEventListener('ended',stopLive);
   $('scLive').hidden=true;$('scStop').hidden=false;lastSig='';msg('Live: watching the game…');
-  timer=setInterval(()=>{if(video.readyState>=2&&video.videoWidth)scan(video,true)},1000)}
-function stopLive(){clearInterval(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('scLive').hidden=false;$('scStop').hidden=true;msg('Live scan stopped.')}
+  const tick=()=>{if(!timer)return;const t0=performance.now();if(video.readyState>=2&&video.videoWidth)scan(video,true);
+    if(timer)timer=setTimeout(tick,Math.max(60,PERIOD-(performance.now()-t0)))};
+  timer=setTimeout(tick,0)}
+function stopLive(){clearTimeout(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('scLive').hidden=false;$('scStop').hidden=true;msg('Live scan stopped.')}
 $('scLive').onclick=startLive;$('scStop').onclick=stopLive;
 // pop-out answer window that stays on top (Chrome and Edge)
 if('documentPictureInPicture' in window){$('scPip').hidden=false;
@@ -108,5 +139,5 @@ if('documentPictureInPicture' in window){$('scPip').hidden=false;
     pip.addEventListener('pagehide',()=>{mo.disconnect();pip=null})}}
 $('scExport').onclick=async()=>{try{await navigator.clipboard.writeText(JSON.stringify(mine));msg(`Copied ${mine.length} learned shapes.`)}catch(e){msg('Copy was blocked by the browser.')}};
 $('scForget').onclick=()=>{mine=[];save();msg('Forgot the shapes learned in this browser.');if(lastFrame)show(lastFrame,PortauScan.read(lastFrame,lib(),PORTAU_TEMPLATES.text))};
-window.PortauScanUI={stabilise:r=>stabilise(r),fixBoard:r=>fixBoard(r),setApplied:a=>{applied=a}};   // for tests
+window.PortauScanUI={stabilise:r=>stabilise(r),fixBoard:r=>fixBoard(r),fixTurn:r=>fixTurn(r),setApplied:a=>{applied=a},needCount:()=>need.length};   // for tests
 }

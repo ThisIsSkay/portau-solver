@@ -17,6 +17,7 @@
  <div class="scanbar"><h2>Read from the game</h2>
   <div class="tools"><button id="scLive">Live scan</button><button id="scStop" hidden>Stop</button><label class="filebtn" for="scFile">Upload screenshot</label><input id="scFile" type="file" accept="image/*" hidden><button id="scPip" hidden>Pop out answer</button></div></div>
  <p class="note" id="scMsg">Live scan: pick your Warframe window (Windowed or Borderless) and the solver follows the game by itself. Or press Win+Shift+S and paste the screenshot here with Ctrl+V. Everything stays in your browser.</p>
+ <div id="scNeed" class="scneed" hidden></div>
  <div class="scangrid" id="scOut" hidden><canvas id="scView"></canvas><div><div id="scCards" class="sccards"></div><p class="note">Tap a card to correct it; the scanner learns that shape for next time.</p>
   <details><summary>Learned shapes</summary><p class="note"><span id="scCount"></span> <button id="scExport">Copy learned shapes</button> <button id="scForget">Forget mine</button></p><p class="note">Send the copied text to the project if you'd like your shapes built in for everyone.</p></details></div></div>
  <div id="scPick" class="scpick" hidden></div>

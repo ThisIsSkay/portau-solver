@@ -68,9 +68,11 @@ function check(prev,cur,set){
     for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds!==gain[p]&&ds>=0)probs.push(`${who(p)} scored ${ds>=0?'+':''}${ds} on screen, but the rules give +${gain[p]} for ${placed.filter(x=>x.p===p).length?'that play':'no play'}: a misread, or a scoring rule to check`)}
   if(placed.length>2)probs.push(`${placed.length} cards appeared on the board at once: some steps were missed`);
   const empty=cur.b.every(x=>x===0);
-  if(!placed.length&&!empty)for(const p of [0,1]){const out=minus(prev.h[p],cur.h[p]),inn=minus(cur.h[p],prev.h[p]);
+  const boardMoved=cur.b.some((v,i)=>v!==prev.b[i]);   // a capture changes the board too: it is not a trade
+  if(!placed.length&&!boardMoved&&!empty)for(const p of [0,1]){const out=minus(prev.h[p],cur.h[p]),inn=minus(cur.h[p],prev.h[p]);
     const ds=cur.sc[p]-prev.sc[p];
-    if(out.length===1&&inn.length===1){events.push(`${who(p)} traded ${R[out[0]]} for ${R[inn[0]]}`);
+    if(out.length>1&&out.length===inn.length&&set.tc>0&&ds===-out.length*set.tc&&cur.turn===p)events.push(`${who(p)} traded ${out.map(r=>R[r]).join(' ')} for ${inn.map(r=>R[r]).join(' ')} (${out.length} trades)`);
+    else if(out.length===1&&inn.length===1){events.push(`${who(p)} traded ${R[out[0]]} for ${R[inn[0]]}`);
       if(ds!==-set.tc)notes.push(`${who(p)} score ${ds>=0?'+':''}${ds} for a trade that costs ${set.tc}`)}
     else if(out.length===1&&!inn.length&&ds===-set.tc)events.push(`${who(p)} traded ${R[out[0]]} (new card not entered yet)`);
     else if(out.length&&!inn.length&&cur.h[p].length===0)events.push(`${who(p)} traded all (${out.map(r=>R[r]).join(' ')})`);

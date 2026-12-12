@@ -130,7 +130,10 @@ function analyse(){
   const head=r.type==='play'?`${who} should play <b>${mvText(r.m)}</b>`:r.type==='trade'?`${who} should <b>${optText(r,me).replace(/^Trade/,'trade')}</b> (−${tcN})`:
     `${me?'No play. Best option':'House has no play. Its best option'}: <b>${optText(r,me)}</b>`;
   const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}`:''}.`:what(r)+'.';
-  $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}</div>`;
+  if(!me){// the House's turn: nothing for you to do; its likely move is shown as information, not as advice
+    const likely=r.type==='play'?`play ${mvText(r.m)}`:optText(r,false).replace(/^Trade/,'trade').replace(/^End/,'end');
+    $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).</div>`}
+  else $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}</div>`;
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
   drawRail(r.type==='play'?r.m:null)}}
@@ -173,7 +176,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||
 $('tMe').onclick=()=>{if(S.turn!==0){S.turn=0;resetTurn();render()}};
 $('tHouse').onclick=()=>{if(S.turn!==1){S.turn=1;resetTurn();render()}};
 $('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
-$('reset').onclick=()=>{push();if(window.PortauLog)PortauLog.newMatch();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
+$('reset').onclick=()=>{push();TS=null;if(window.PortauLog)PortauLog.newMatch();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
@@ -193,30 +196,38 @@ $('dp').onchange=e=>{S.dp=+e.target.value;render()};
 $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // Hook for the screen reader (js/scanui.js): replace board, hands and turn with what was read.
 // Cards drawn this turn stay marked; after a trade, a card that newly appears in that hand is marked as drawn.
-// A trade made in the game shows up only as a score drop: same turn, same board, the mover's score down by whole
-// trade costs. Each new card in that hand is then marked as drawn this turn (it can be played, not traded), and the
-// traded cards go to the discards. When the same rank comes back, the hand looks unchanged: the rank the advice said
-// to trade is marked instead (or a dead card when there was no such advice).
-function tradeRank(p,c,old){const a=lastRes[0];
-  if(a&&a.type==='trade'&&S.turn===p){if(a.dead){const d=old.find(r=>r<13&&S.b[r]===1&&c[r]>0);if(d!==undefined)return d}else if(c[a.c]>0)return a.c}
-  const d=old.find(r=>r<13&&S.b[r]===1&&c[r]>0);return d===undefined?null:d}
+// Trades made in the game are worked out against the start of the turn (TS: hands, scores, discards, deck count and
+// trade limits when the turn began). A new turn starts whenever the board or the turn changes, since every play ends
+// a turn. Within a turn the mover's score only drops by trading, so trades = drop / cost; cards in the hand that were
+// not there at the start were drawn by trading (they can be played, not traded). When a rank comes back the hand looks
+// the same, so the rank the advice said to trade is marked instead (or a dead card). This is worked out afresh on
+// every read, so a read that lags or skips steps cannot leave stale marks behind.
+let TS=null;
+function turnStart(){TS={turn:S.turn,b:S.b.join(),h:S.h.map(h=>h.slice()),sc:S.sc.slice(),disc:S.disc.slice(),dn:S.dn,tl:S.tl.slice()}}
+function tradeRank(p,avail){const a=lastRes[0],dead=()=>{const d=TS.h[p].find(r=>r<13&&S.b[r]===1&&avail[r]>0);return d===undefined?null:d};
+  if(a&&a.type==='trade'&&S.turn===p){if(a.dead)return dead();if(avail[a.c]>0)return a.c}
+  return dead()}
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
-  const old=S.h.map(h=>h.slice()),oldSc=S.sc.slice(),oldB=S.b.join(),oldTurn=S.turn;
+  const oldB=S.b.join(),oldTurn=S.turn;
   if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screen
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
-  if((r.turn===0||r.turn===1)&&r.turn!==S.turn){S.turn=r.turn;resetTurn()}
-  const seen=[0,0];
-  if(r.scores&&r.turn===oldTurn&&S.b.join()===oldB&&S.tc>0){const p=oldTurn,v=r.scores[p];
-    if(v!=null){const drop=oldSc[p]-v;if(drop>=S.tc&&drop%S.tc===0&&drop/S.tc<=4)seen[p]=drop/S.tc}}
-  for(const p of [0,1]){const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
-    if(S.pf===p&&S.pfN>0){const o=counts(old[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
-    let k=seen[p];
-    if(k){const o=counts(old[p]),n=counts(S.h[p]),inn=[],out=[];
-      for(let x=0;x<14;x++){for(let i=n[x];i<o[x];i++)out.push(x);for(let i=o[x];i<n[x];i++)inn.push(x)}
-      for(const x of inn){if(!k)break;if(c[x]>0){c[x]--;fr.push(x);k--}}
-      while(k>0){const g=tradeRank(p,c,old[p]);if(g==null)break;c[g]--;fr.push(g);out.push(g);k--}
-      for(const x of out.slice(0,seen[p])){if(!S.rc)S.disc[x]++;if(S.dn!=null&&S.dn>0)S.dn--;if(S.tl[p]!=null)S.tl[p]=Math.max(0,S.tl[p]-1)}}
-    S.fr[p]=fr}
+  if((r.turn===0||r.turn===1)&&r.turn!==S.turn)S.turn=r.turn;
+  if(!TS||S.b.join()!==oldB||S.turn!==oldTurn||TS.turn!==S.turn){resetTurn();turnStart()}
+  else{const p=S.turn,q=1-p,T=S.tc>0?Math.round((TS.sc[p]-S.sc[p])/S.tc):0;
+    // marks on the other side's hand never carry over (only the side to move trades)
+    S.fr[q]=[];
+    if(T>0&&T<=4){const t0=counts(TS.h[p]),n=counts(S.h[p]),gone=[],fr=[];
+      for(let x=0;x<14;x++){for(let k=n[x];k<t0[x];k++)gone.push(x);for(let k=t0[x];k<n[x];k++)if(fr.length<T)fr.push(x)}
+      const avail=n.slice();for(const x of fr)avail[x]--;
+      for(let k=gone.length;k<T&&fr.length<T;k++){const g=tradeRank(p,avail);if(g==null)break;avail[g]--;fr.push(g);gone.push(g)}
+      S.fr[p]=fr;
+      if(!S.rc){S.disc=TS.disc.slice();for(const x of gone.slice(0,T))S.disc[x]++}
+      if(TS.dn!=null)S.dn=Math.max(0,TS.dn-T);
+      if(TS.tl[p]!=null)S.tl[p]=Math.max(0,TS.tl[p]-T);S.pf=-1;S.pfN=0}
+    else{// no trade seen on screen: keep marks made by "Did this" and by adding the drawn card by hand
+      const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
+      if(S.pf===p&&S.pfN>0){const o=counts(TS.h[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
+      S.fr[p]=fr}}
   render()}};
 logSrc='load';render();
 }
