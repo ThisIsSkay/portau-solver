@@ -8,6 +8,8 @@ const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
 let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
+let unread=null;   // cards the last scan could not read, per side, with the hands it left (stale once the hands change)
+const unreadN=p=>unread&&unread.h[p]===S.h[p].join()?unread.n[p]:0;
 try{const x=JSON.parse(localStorage.getItem(KEY));if(valid(x)){if(x.dpv!==2){if(x.dp===4)x.dp=6;x.dpv=2}   // deeper default: 6 keeps the 4-play answer when time runs out
   S={...DEF,...x};
   if(!Array.isArray(S.tl))S.tl=[null,null];                       // older saves kept one number
@@ -92,8 +94,12 @@ function analyse(){
   const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1];
   const hs=sum(st.h[0]),deckLeft=st.dn>0&&sum(st.dk)>0,os=sum(st.h[1]);
   const sn=seen(),over4=R.filter((r,i)=>sn[i]>limit(i));
-  const warn=(hs<4&&deckLeft?`<div class="warn">${me?'Your':"The House's"} hand shows ${hs} card${hs===1?'':'s'}. Add the card just drawn for an exact answer.</div>`:'')+
-    (os<4&&deckLeft?`<div class="warn">${me?"The House's":'Your'} hand shows ${os} card${os===1?'':'s'}. Add its new card too; until then the solver averages over what it might be.</div>`:'')+
+  // a card the scanner saw but could not read is not a card still to come: say so, and where to fix it
+  const uM=Math.min(unreadN(view),4-hs),uO=Math.min(unreadN(1-view),4-os),cs=n=>n===1?'1 card':n+' cards',it=n=>n===1?'it':'them';
+  const unreadNote=uM||uO?` <b>Not final:</b> ${[uM?`${cs(uM)} in ${me?'your':"the House's"} hand`:'',uO?`${cs(uO)} in ${me?"the House's":'your'} hand`:''].filter(Boolean).join(' and ')} could not be read (see Needs your help).`:'';
+  const unreadTxt=(n,mine,hand)=>`${mine?'Your':"The House's"} hand has ${cs(n)} the scanner could not read. Tap ${it(n)} under <b>Needs your help</b> (or add ${it(n)} under the hand) for an exact answer; until then the advice ${hand}.`;
+  const warn=(uM?`<div class="warn">${unreadTxt(uM,me,'leaves '+it(uM)+' out')}</div>`:hs<4&&deckLeft?`<div class="warn">${me?'Your':"The House's"} hand shows ${hs} card${hs===1?'':'s'}. Add the card just drawn for an exact answer.</div>`:'')+
+    (uO?`<div class="warn">${unreadTxt(uO,!me,'averages over what '+(uO===1?'it':'they')+' might be, which can change the best move')}</div>`:os<4&&deckLeft?`<div class="warn">${me?"The House's":'Your'} hand shows ${os} card${os===1?'':'s'}. Add its new card too; until then the solver averages over what it might be.</div>`:'')+
     (over4.length?`<div class="warn">More ${over4.join(', ')} entered than the deck holds (${S.cr} per rank, ${S.cj} Jokers). Check the cards, the discards, or the deck settings under Rules.</div>`:'');
   // Search in small steps (one option at a time) so the page stays responsive; a newer edit cancels this one.
   // Every option is valued at the first depth; deeper passes re-value every play, and other options only while
@@ -145,8 +151,8 @@ function analyse(){
   const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}`:''}.`:what(r)+'.';
   if(!me){// the House's turn: nothing for you to do; its likely move is shown as information, not as advice
     const likely=r.type==='play'?`play ${mvText(r.m)}`:optText(r,false).replace(/^Trade/,'trade').replace(/^End/,'end');
-    $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).</div>`}
-  else $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}</div>`;
+    $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).${unreadNote}</div>`}
+  else $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}${unreadNote}</div>`;
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
   drawRail(r.type==='play'?r.m:null)}}
@@ -224,6 +230,7 @@ window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=met
   const oldB=S.b.join(),oldTurn=S.turn;
   if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screen
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
+  unread={h:S.h.map(h=>h.join()),n:[0,1].map(p=>meta&&meta.cards&&meta.cards[p]?meta.cards[p].filter(c=>c.r==null).length:0)};
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn)S.turn=r.turn;
   if(!TS||S.b.join()!==oldB||S.turn!==oldTurn||TS.turn!==S.turn){resetTurn();turnStart()}
   else{const p=S.turn,q=1-p,T=S.tc>0?Math.round((TS.sc[p]-S.sc[p])/S.tc):0;
