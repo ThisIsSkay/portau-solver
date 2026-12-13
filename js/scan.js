@@ -157,11 +157,16 @@ function ncc(F,fw,fh,T,tw,th,x0,y0){let sf=0,sff=0,st=0;const n=tw*th;
 let boardT=null;
 function boardTemplate(){if(boardT)return boardT;const b=PORTAU_TEMPLATES.board;if(!b)return null;
   const a=new Float32Array(b.w*b.h);for(let i=0;i<a.length;i++)a[i]=parseInt(b.data[i],36);boardT={a,w:b.w,h:b.h};return boardT}
+let hintT=null;   // board template prepared at the size of the previous pose
 function locate(f,hint){const B=boardTemplate();if(!B)return null;
-  const WW=Math.min(480,f.W),sc=f.W/WW,WH=Math.round(f.H/sc);const G=edges(grayDown(f,[0,0,f.W,f.H],WW,WH),WW,WH);
+  const WW=Math.min(480,f.W),sc=f.W/WW,WH=Math.round(f.H/sc);
+  // quick check of the previous pose, on just the board's part of the frame
+  if(hint&&hint.WW===WW&&hint.WH===WH){const th=Math.max(4,Math.round(hint.u*B.h/B.w)),m=2,X=hint.X-m,Y=hint.Y-m,w=hint.u+2*m,h=th+2*m;
+    if(X>=0&&Y>=0&&X+w<=WW&&Y+h<=WH){if(!hintT||hintT.u!==hint.u)hintT={u:hint.u,T:prepT(resample(B.a,B.w,B.h,hint.u,th))};
+      const g=edges(grayDown(f,[X*sc,Y*sc,w*sc,h*sc],w,h),w,h),base=hint.base||hint.score,v=ncc(g,w,h,hintT.T,hint.u,th,m,m);
+      if(v>base-0.12&&v>0.35)return {...hint,base,score:v}}}
+  const G=edges(grayDown(f,[0,0,f.W,f.H],WW,WH),WW,WH);
   const tryPose=(u,X,Y)=>{const th=Math.max(4,Math.round(u*B.h/B.w));if(X<0||Y<0||X+u>WW||Y+th>WH)return -1;return ncc(G,WW,WH,prepT(resample(B.a,B.w,B.h,u,th)),u,th,X,Y)};
-  // quick check of the previous pose
-  if(hint&&hint.WW===WW&&hint.WH===WH){const base=hint.base||hint.score,v=tryPose(hint.u,hint.X,hint.Y);if(v>base-0.12&&v>0.35)return {...hint,base,score:v}}
   let best={score:-1};
   for(let u=Math.round(WW*0.3);u<=WW;u=Math.ceil(u*1.06)){// coarse: shrink frame so the template is 64 wide
     const cs=64/u,cw=Math.max(64,Math.round(WW*cs)),ch=Math.round(WH*cs),th=Math.max(3,Math.round(64*B.h/B.w));if(ch<th)continue;
@@ -183,11 +188,19 @@ function locate(f,hint){const B=boardTemplate();if(!B)return null;
   return {...r,WW,WH,k,ox,oy}}
 // Find the PLAYING label (the HUD may sit anywhere left of the table) and say whose turn it is.
 // Coarse search over a small bright-text mask, then refine the best few spots at finer resolution.
-let labelT=null;
+let labelT=null,labelFast=null;
 function readTurn(f,pose,mHint){const t=PORTAU_TEMPLATES.label;if(!t)return null;
   if(!labelT){labelT=new Float32Array(t.w*t.h);for(let i=0;i<labelT.length;i++)labelT[i]=parseInt(t.data[i],36)}
   const k=pose.k,x0=Math.max(0,pose.ox-700*k),x1=Math.min(f.W,pose.ox+400*k),y0=Math.max(0,pose.oy+150*k),y1=Math.min(f.H,pose.oy+1150*k);
   if(x1-x0<40||y1-y0<40)return null;
+  // fast: once the label has been found on both sides, look only around those two spots
+  const at=pose.labelAt;
+  if(mHint&&at&&at[0]&&at[1]){const wf=Math.max(1,k*1.2),tw=Math.round(t.w*k*mHint/wf),th=Math.max(3,Math.round(t.h*k*mHint/wf)),r=4,mw=tw+2*r,mh=th+2*r;
+    if(!labelFast||labelFast.tw!==tw||labelFast.th!==th)labelFast={tw,th,T:prepT(resample(labelT,t.w,t.h,tw,th))};
+    let best={v:-1};
+    for(const side of [0,1]){const a=at[side],rx=a.x-r*wf,ry=a.y-r*wf,M=grayDown(f,[rx,ry,mw*wf,mh*wf],mw,mh).map(v=>v>200?1:0);
+      for(let y=0;y+th<=mh;y++)for(let x=0;x+tw<=mw;x++){const v=ncc(M,mw,mh,labelFast.T,tw,th,x,y);if(v>best.v)best={v,side,x:rx+x*wf,y:ry+y*wf}}}
+    if(best.v>=0.55){at[best.side]={x:best.x,y:best.y};return {turn:best.side,score:best.v,m:mHint}}}
   const mask=ws=>{const rw=Math.round((x1-x0)/ws),rh=Math.round((y1-y0)/ws);return {rw,rh,R:grayDown(f,[x0,y0,x1-x0,y1-y0],rw,rh).map(v=>v>200?1:0)}};
   const scales=mHint?[mHint]:[0.6,0.7,0.8,0.9,1,1.12,1.25,1.4,1.6];
   // coarse
@@ -202,9 +215,14 @@ function readTurn(f,pose,mHint){const t=PORTAU_TEMPLATES.label;if(!t)return null
   for(const c of top)for(const mm of [0.94,1,1.06]){const m=c.m*mm,tw=Math.round(t.w*k*m/wf),th=Math.max(3,Math.round(t.h*k*m/wf));if(tw>F.rw||th>F.rh)continue;
     const T=prepT(resample(labelT,t.w,t.h,tw,th)),cx=Math.round((c.X-x0)/wf),cy=Math.round((c.Y-y0)/wf),r=Math.ceil(wc/wf)+1;
     for(let y=Math.max(0,cy-r);y<=Math.min(F.rh-th,cy+r);y++)for(let x=Math.max(0,cx-r);x<=Math.min(F.rw-tw,cx+r);x++){
-      const v=ncc(F.R,F.rw,F.rh,T,tw,th,x,y);if(v>best.v)best={v,m:c.m,y:y0+(y+th/2)*wf}}}
+      const v=ncc(F.R,F.rw,F.rh,T,tw,th,x,y);if(v>best.v)best={v,m:c.m,y:y0+(y+th/2)*wf,X:x0+x*wf,Y:y0+y*wf}}}
   if(best.v<0.45)return null;
-  return {turn:best.y>pose.oy+559*k?0:1,score:best.v,m:best.m}}
+  const turn=best.y>pose.oy+559*k?0:1;
+  // remember where it sits on this side; until the other side has been seen, expect it straight above or below (the
+  // labels are 761 units apart on every screenshot so far; a wrong guess only means a full search next time)
+  if(mHint===best.m){const L=pose.labelAt=pose.labelAt||{};L[turn]={x:best.X,y:best.Y};
+    if(!L[1-turn]||L[1-turn].guess)L[1-turn]={x:best.X,y:best.Y+(turn?761:-761)*k,guess:true}}
+  return {turn,score:best.v,m:best.m}}
 // ---------- scores ("N POINTS" above each portrait) ----------
 // White text: pieces of text height, grouped into lines and words; the score is the first word of a line whose
 // next word is wide (POINTS). Each digit is matched against PORTAU_TEMPLATES.digits.

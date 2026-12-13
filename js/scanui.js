@@ -8,9 +8,16 @@ const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(mine))}catch(e){}};
 const R=PortauScan.RANKS;
 let applied=null,last=null,lastFrame=null,stream=null,timer=null,video=null,lastSig='',win=[],mem={},pip=null;
 const msg=t=>{$('scMsg').textContent=t};
-const PERIOD=200;   // ms between live reads (a read takes about 50-80 ms once the table is found)
-const WIN=5,AGREE=3;   // each card is what at least 3 of the last 5 live reads agree on
-function show(f,r){lastFrame=f;last=r;$('scOut').hidden=false;
+// Live scan speed (Scan speed list): ms between reads, how many recent reads vote on each card and how many must agree
+// (about the last second at 5 a second and up), and the capture frame rate, kept above the read rate so reads see new
+// frames. A read takes about 15-30 ms once the table and the turn labels have been found.
+const RATES={500:{win:3,agree:2,fps:10},200:{win:5,agree:3,fps:10},100:{win:9,agree:5,fps:15},50:{win:15,agree:8,fps:30}};
+let period=+localStorage.getItem('portau_scanrate');if(!RATES[period])period=200;
+const cfg=()=>RATES[period],holdN=()=>Math.max(2,Math.round(1000/period));   // a hand is held about a second (see vote)
+let lastDraw=0,drawSig='';
+function show(f,r,live){lastFrame=f;last=r;$('scOut').hidden=false;
+  // live: redraw the preview when the reading changes, and at least twice a second
+  if(live){const s=JSON.stringify([r.board,r.hands,r.turn]),t=performance.now();if(s===drawSig&&t-lastDraw<500)return r.hands.flat().filter(v=>v==null).length;drawSig=s;lastDraw=t}
   // preview with boxes
   const c=$('scView'),sc=Math.min(1,900/f.W);c.width=Math.round(f.W*sc);c.height=Math.round(f.H*sc);const x=c.getContext('2d');
   x.drawImage(f.canvas,0,0,c.width,c.height);x.lineWidth=2;x.font='bold 14px Inter,sans-serif';
@@ -63,7 +70,7 @@ function drawNeed(){const box=$('scNeed');box.hidden=!need.length;if(!need.lengt
 const seenIn=(reads,b,tol=0.08)=>reads.filter(x=>x.gl&&x.gl[b.p].some(g=>Math.abs(g.box.x+g.box.w/2-b.box.x-b.box.w/2)<b.box.h*0.3&&
   Math.abs(g.box.y+g.box.h/2-b.box.y-b.box.h/2)<b.box.h*0.3&&PortauScan.gdist(g,b.glyph)<tol)).length;
 // cards of read r to put in the tray: those not recognised, plus (live) cards whose rank the vote did not settle.
-// Live, a shape must also turn up in at least 2 of the 4 reads before (cards caught mid-animation change every read), the
+// Live, a shape must also turn up in as many of the reads before as a vote needs (2 of the 4 before at 5 a second) (cards caught mid-animation change every read), the
 // game must not be over (the end screen dims and moves the cards), and it must not be face-card artwork.
 function needFrom(r,f,hands,board,recent){if(board&&board.every(Boolean))return;
   for(const p of [0,1]){if(!hands[p].includes(null))continue;
@@ -71,7 +78,7 @@ function needFrom(r,f,hands,board,recent){if(board&&board.every(Boolean))return;
   for(const b of r.boxes){if(b.kind!=='hand'||b.p!==p||b.empty||!b.glyph)continue;const k=b.cl.rank==null?-1:left.indexOf(b.cl.rank);
     if(k>=0){left.splice(k,1);continue}
     if(!b.box||artInk(f,b.box))continue;
-    if(recent&&seenIn(recent,b)<2)continue;
+    if(recent&&seenIn(recent,b)<cfg().agree-1)continue;
     addNeed(b,f)}}}
 // conf for the match log: sure / unsure (accepted, but close to another rank) / unknown
 const confOf=b=>b.cl.rank==null?'unknown':b.cl.stack||(b.cl.d<0.18&&b.cl.margin>0.08)?'sure':'unsure';
@@ -119,21 +126,29 @@ function fixTurn(r){const a=applied;if(!a||!(a.turn===0||a.turn===1))return r;le
   if(k){const t=k%2?1-a.turn:a.turn;turnHold=r.turn===t?null:{t,until:Date.now()+4000};return r.turn===t?r:{...r,turn:t}}
   if(turnHold){if(r.turn===turnHold.t||Date.now()>turnHold.until){turnHold=null;return r}return {...r,turn:turnHold.t}}
   return r}
+// a few hundred pixels across the frame: the same picture twice (capture slower than reads) is read once, so one
+// frame cannot vote twice; a picture that stays the same is still read every 300 ms
+let frameSig=-1,frameT=0,reads=[];
+function sameFrame(f){let h=0;const n=f.d.length/4,step=Math.max(1,Math.floor(n/509));for(let i=0;i<n;i+=step){const j=i*4;h=(h*31+f.d[j]+f.d[j+1]*7+f.d[j+2]*13)|0}
+  const t=performance.now();if(h===frameSig&&t-frameT<300)return true;frameSig=h;frameT=t;return false}
 function scan(src,auto){let f;try{f=PortauScan.frame(src)}catch(e){msg('Could not read that image.');return}
+  if(auto&&sameFrame(f))return;
   const r=PortauScan.read(f,lib(),PORTAU_TEMPLATES.text,auto&&last?last.pose:null);
+  if(auto){reads.push(performance.now());while(reads.length&&reads[0]<performance.now()-2000)reads.shift()}
   if(!r.pose){msg(auto?'Looking for the Portau table… make sure the whole table is visible in the shared window.':'Could not find the Portau table in that picture. Use a screenshot that shows the whole table.');return}
-  const unknown=show(f,r);
+  const unknown=show(f,r,auto);
   const n=r.board.filter(Boolean).length,hc=r.hands.map(h=>h.length);
   if(!auto){needFrom(r,f,r.hands,null,null);win=[];mem={};applyRead(r,'scan-upload');msg(`Read ${n} card${n===1?'':'s'} on the board, ${hc[0]} in your hand and ${hc[1]} in the House's. ${r.turn===0?'Your turn.':r.turn===1?"House's turn.":''}${unknown?` ${unknown} card${unknown>1?'s':''} not recognised yet and left out of the advice: tap the red one below and pick its rank.`:''} ${scoreMsg(r)}`);return}
-  // live: every slot, card, label and score is what at least 3 of the last 5 reads agree on (see PortauScan.vote), so a
+  // live: every slot, card, label and score is what most of the recent reads agree on (3 of the last 5 at 5 a second;
+  // see PortauScan.vote and RATES), so a
   // read that catches a card mid-animation is outvoted; the result is applied when it differs from what is shown
   const gl=[0,1].map(p=>r.boxes.filter(b=>b.kind==='hand'&&b.p===p&&!b.empty&&b.glyph&&b.glyph.box).map(b=>b.glyph));
-  win.push({board:r.board.slice(),hands:r.hands.map(h=>h.slice()),turn:r.turn,scores:scoreVals(r),conf:confs(r),gl});if(win.length>WIN)win.shift();
-  const v=PortauScan.vote(win,applied,AGREE,mem);if(!v)return;
+  win.push({board:r.board.slice(),hands:r.hands.map(h=>h.slice()),turn:r.turn,scores:scoreVals(r),conf:confs(r),gl});while(win.length>cfg().win)win.shift();
+  const v=PortauScan.vote(win,applied,cfg().agree,mem,holdN());if(!v)return;
   needFrom(r,f,v.hands,v.board,win.slice(0,-1));
   // shapes read without confidence, seen the same in 3 reads: a close-up for the log
   if(!v.board.every(Boolean))for(const b of r.boxes)if(b.kind==='hand'&&!b.empty&&b.glyph&&b.cl.rank!=null&&confOf(b)==='unsure'&&v.hands[b.p].includes(b.cl.rank)&&
-    b.box&&seenIn(win.slice(0,-1),b)>=2)closeup(b,f,'read without confidence as '+R[b.cl.rank]);
+    b.box&&seenIn(win.slice(0,-1),b)>=cfg().agree-1)closeup(b,f,'read without confidence as '+R[b.cl.rank]);
   const st=stabilise(fixTurn(fixBoard(v)));const sig=JSON.stringify([st.r.board,st.r.hands,st.r.turn,st.r.scores]);   // scores too: a trade that draws the same rank changes only the score
   if(sig===lastSig)return;lastSig=sig;applyRead(st.r,'scan-live');
   const unk2=st.r.hands.flat().filter(v=>v==null).length;
@@ -155,14 +170,24 @@ document.addEventListener('dragover',e=>{if([...e.dataTransfer.items].some(i=>i.
 document.addEventListener('drop',e=>{const file=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(!file)return;e.preventDefault();
   const img=new Image();img.onload=()=>{scan(img,false);URL.revokeObjectURL(img.src)};img.src=URL.createObjectURL(file)});
 async function startLive(){if(!navigator.mediaDevices?.getDisplayMedia){msg('This browser cannot capture a window. Use Chrome or Edge on a PC, or upload/paste screenshots instead.');return}
-  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:10},audio:false})}catch(e){msg('Screen capture was not started.');return}
+  try{stream=await navigator.mediaDevices.getDisplayMedia({video:{frameRate:cfg().fps},audio:false})}catch(e){msg('Screen capture was not started.');return}
   video=document.createElement('video');video.muted=true;video.playsInline=true;video.srcObject=stream;await video.play().catch(()=>{});
   stream.getVideoTracks()[0].addEventListener('ended',stopLive);
   $('scLive').hidden=true;$('scStop').hidden=false;lastSig='';win=[];mem={};msg('Live: watching the game…');
+  reads=[];frameSig=-1;
   const tick=()=>{if(!timer)return;const t0=performance.now();if(video.readyState>=2&&video.videoWidth)scan(video,true);
-    if(timer)timer=setTimeout(tick,Math.max(60,PERIOD-(performance.now()-t0)))};
-  timer=setTimeout(tick,0)}
-function stopLive(){clearTimeout(timer);timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;$('scLive').hidden=false;$('scStop').hidden=true;msg('Live scan stopped.')}
+    if(timer)timer=setTimeout(tick,Math.max(10,period-(performance.now()-t0)))};
+  timer=setTimeout(tick,0);hzTimer=setInterval(showHz,1000)}
+// scans actually made in the last 2 seconds (fewer than chosen when the computer cannot keep up, or the game picture
+// does not change)
+let hzTimer=null;
+function showHz(){const el=$('scHz');if(!el)return;if(!timer){el.textContent='';return}
+  const t=performance.now(),n=reads.filter(x=>x>t-2000).length;el.textContent=`now ${(n/2).toFixed(n<20?1:0)}/s`}
+function setRate(v){period=RATES[v]?+v:200;try{localStorage.setItem('portau_scanrate',String(period))}catch(e){}
+  while(win.length>cfg().win)win.shift();
+  const tr=stream&&stream.getVideoTracks()[0];if(tr&&tr.applyConstraints)tr.applyConstraints({frameRate:cfg().fps}).catch(()=>{})}
+if($('scRate')){$('scRate').value=String(period);$('scRate').onchange=e=>setRate(e.target.value)}
+function stopLive(){clearTimeout(timer);timer=null;clearInterval(hzTimer);hzTimer=null;showHz();stream?.getTracks().forEach(t=>t.stop());stream=null;$('scLive').hidden=false;$('scStop').hidden=true;msg('Live scan stopped.')}
 $('scLive').onclick=startLive;$('scStop').onclick=stopLive;
 // pop-out answer window that stays on top (Chrome and Edge)
 if('documentPictureInPicture' in window){$('scPip').hidden=false;

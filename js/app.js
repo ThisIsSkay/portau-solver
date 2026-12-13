@@ -75,6 +75,16 @@ function optText(x,me){
   if(x.type==='trade'){const fresh=S.fr[S.turn].includes(x.c);
     return `Trade ${x.dead?'a dead card'+(x.c<13?' ('+R[x.c]+')':''):'your '+R[x.c]}${fresh?' (not the one just drawn)':''}`}
   if(x.type==='end')return 'End turn';return 'Trade All & End Turn'}
+// The look-ahead runs in a worker (js/solver-worker.js) where the browser allows one, so the page, and live screen
+// reading with it, never waits on it. A newer position stops the old search at once. Pages opened as a file cannot
+// start workers: there, and if the worker fails, the search runs on the page in small steps as before.
+let SW=null,swBusy=false,swOff=location.protocol==='file:'||typeof Worker==='undefined';
+function inWorker(my,job,show,fallback){if(swOff)return false;
+  try{if(SW&&swBusy){SW.terminate();SW=null}if(!SW)SW=new Worker('js/solver-worker.js')}catch(e){swOff=true;return false}
+  const w=SW;swBusy=true;
+  w.onmessage=e=>{const d=e.data;if(d.done)swBusy=false;if(my===token)show(d.res,d.used,d.done)};
+  w.onerror=e=>{e.preventDefault();swOff=true;swBusy=false;w.terminate();if(SW===w)SW=null;if(my===token)fallback()};
+  w.postMessage(job);return true}
 function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
   if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">All 13 slots are filled.</div>`;
@@ -88,7 +98,10 @@ function analyse(){
   // Search in small steps (one option at a time) so the page stays responsive; a newer edit cancels this one.
   // Every option is valued at the first depth; deeper passes re-value every play, and other options only while
   // within a margin of the best. Answers are shown after each finished depth.
-  const my=token,depths=[2,4,6].filter(d=>d<=S.dp),t0=Date.now(),byKey=new Map();let active=null,di=0,used=0;
+  const my=token,depths=[2,4,6].filter(d=>d<=S.dp);
+  if(!inWorker(my,{st,opt,depths,budget:BUDGET},show,()=>onPage()))onPage();
+  // the same search on the page itself, where a worker cannot start (the page opened as a file)
+  function onPage(){const t0=Date.now(),byKey=new Map();let active=null,di=0,used=0;
   PE.memo=new Map();
   const finish=()=>{PE.memo=null;PE.deadline=Infinity;if(used)show([...byKey.values()],used,true)};
   const stepDepth=()=>{if(my!==token){PE.memo=null;return}if(di>=depths.length)return finish();
@@ -104,7 +117,7 @@ function analyse(){
       if(di<depths.length)show([...byKey.values()],used,false);
       setTimeout(stepDepth,0)};
     stepOpt()};
-  stepDepth();
+  stepDepth()}
   function show(raw,used,done){
   const res=raw.map(r=>({...r,edge:r.v-diff,hn:r.type==='play'?movesFor(apply(st,0,r.m).b,st.h[1],S.cap)[0]||null:null}));
   const greedySort=!me&&S.hm==='greedy';
