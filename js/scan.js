@@ -321,7 +321,9 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
   if(tr){res.turn=tr.turn;res.turnScore=tr.score;pose.labelM=tr.m}
   else if(textLib?.PLAYING){const sc={};for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);
       const tf=textFeat(f,[x0,y0,x1,y1]);sc[side]=dist(tf,textLib.PLAYING)-(textLib.WAITING?dist(tf,textLib.WAITING):0)}
-    res.turn=sc.bot<sc.top?0:1;res.turnScore=sc}
+    // only when one box clearly reads PLAYING: with the label hidden (switching turns, a tooltip, the cursor) the two
+    // boxes score about the same and a guess here was wrong about half the time, so no turn is given then
+    const d=sc.top-sc.bot;res.turn=Math.abs(d)>0.15?(d>0?0:1):null;res.turnScore=sc}
   return res}
 function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=mapper(g);const o={};
   for(const side of ['top','bot']){const b=REF.status[side];const [x0,y0]=M.l(b[0],b[1]),[x1,y1]=M.l(b[2],b[3]);o[side]=textFeat(f,[x0,y0,x1,y1])}return o}
