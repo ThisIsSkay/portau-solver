@@ -33,9 +33,11 @@ const ft=await p.evaluate(()=>{const U=PortauScanUI,B=[1,1,1,2,0,1,1,2,1,1,1,1,0
   out.push(U.fixTurn({board:B2,hands:[[0,6,12,9],[6,7,8,11]],turn:1}).turn);   // label agrees
   out.push(U.fixTurn({board:B2,hands:[[0,6,12,9],[6,7,8,11]],turn:0}).turn);   // later a real end turn: label wins
   const B3=B2.slice();B3[4]=2;const B4=B3.slice();B4[7]=1;
-  U.setApplied({board:B2,hands:[[0,6,12,9],[6,7,8,11]],turn:0,scores:[21,18]});
+  U.setApplied({board:B2,hands:[[0,6,12,9],[6,7,8,11]],turn:0,scores:[21,18]});U.fixTurn({board:B2,hands:[[0,6,12,9],[6,7,8,11]],turn:0});
+  // 3 s after that end of turn (a turn change just before cards land can be the label switching early: tests/scan-turn.js)
+  const now0=Date.now;Date.now=()=>now0()+3000;
   out.push(U.fixTurn({board:B4,hands:[[0,6,12],[6,8,11]],turn:0}).turn);   // two plays seen at once: back to the same side
-  return out});
+  Date.now=now0;return out});
 ok(JSON.stringify(ft)==='[1,1,1,0,0]','turn passes on a play even while the label lags; label wins once it agrees '+JSON.stringify(ft));
 // the draw after a trade arrives in a later read with the same score: accepted, not held as a misread
 const dr=await p.evaluate(()=>{const U=PortauScanUI;U.setApplied({board:[1,0,0,0,0,0,1,0,0,1,0,0,0],hands:[[1,8,11],[2,6,8,11]],turn:0,scores:[1,2]});

@@ -16,17 +16,32 @@ const LEGEND={
   drawn_this_turn:'Cards drawn this turn by trading: they can be played but not traded again until the next turn.',
   closeups:'Full-size pictures of card corners the scanner could not read or was unsure of (live mode, each shape once, newest 24), with its nearest guess, the distance to it (under 0.26 counts as a match) and the shape fingerprint, so they can be added to the built-in shapes.'};
 let E=[],P={},C=[],pending=null,timer=null,lastAdvice=null,saveT=null;
-try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))E=x}catch(e){}
-try{const x=JSON.parse(localStorage.getItem(PKEY));if(x&&typeof x==='object')P=x}catch(e){}
-try{const x=JSON.parse(localStorage.getItem(CKEY));if(Array.isArray(x))C=x}catch(e){}
+// what was stored is checked record by record: one that is not an entry this page wrote (damaged, or edited by hand) is
+// left out rather than breaking the log
+const isInt=Number.isInteger,okCard=c=>Array.isArray(c)&&isInt(c[0])&&c[0]>=-1&&c[0]<14&&(c[1]==null||typeof c[1]==='string');
+const okEntry=e=>!!e&&typeof e==='object'&&isInt(e.n)&&isInt(e.match)&&typeof e.time==='string'&&typeof e.src==='string'&&(e.turn===0||e.turn===1)&&
+  Array.isArray(e.sc)&&e.sc.length===2&&e.sc.every(Number.isFinite)&&Array.isArray(e.b)&&e.b.length===13&&e.b.every(v=>v===0||v===1||v===2)&&
+  Array.isArray(e.h)&&e.h.length===2&&e.h.every(h=>Array.isArray(h)&&h.every(okCard))&&['events','problems','notes'].every(k=>e[k]==null||Array.isArray(e[k]))&&
+  (e.disc==null||Array.isArray(e.disc)&&e.disc.length===14&&e.disc.every(v=>isInt(v)&&v>=0&&v<100))&&(e.fr==null||Array.isArray(e.fr)&&e.fr.every(Array.isArray));
+try{const x=JSON.parse(localStorage.getItem(KEY));if(Array.isArray(x))E=x.filter(okEntry)}catch(e){}
+try{const x=JSON.parse(localStorage.getItem(PKEY));if(x&&typeof x==='object')for(const [k,v] of Object.entries(x))if(typeof v==='string'&&v.startsWith('data:image/'))P[k]=v}catch(e){}
+try{const x=JSON.parse(localStorage.getItem(CKEY));if(Array.isArray(x))C=x.filter(c=>c&&typeof c==='object')}catch(e){}
+for(const e of E)if(e.pic&&!P[e.pic])delete e.pic;
 const $=id=>document.getElementById(id);
+// storage full: the older half is dropped, in memory too, only once the newer half has been saved (if even that does
+// not fit, everything stays in memory and still goes into Download log)
+const put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch(e){return false}};
 const save=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{
-  try{localStorage.setItem(KEY,JSON.stringify(E))}catch(e){E=E.slice(-Math.floor(E.length/2));try{localStorage.setItem(KEY,JSON.stringify(E))}catch(e2){}}
-  try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e){const k=Object.keys(P);for(const id of k.slice(0,Math.ceil(k.length/2)))delete P[id];try{localStorage.setItem(PKEY,JSON.stringify(P))}catch(e2){}}
-  try{localStorage.setItem(CKEY,JSON.stringify(C))}catch(e){C=C.slice(-Math.floor(C.length/2));try{localStorage.setItem(CKEY,JSON.stringify(C))}catch(e2){}}},300)};
+  if(!put(KEY,E)){const half=E.slice(-Math.floor(E.length/2));if(put(KEY,half))E=half}
+  if(!put(PKEY,P)){const k=Object.keys(P),old=k.slice(0,Math.ceil(k.length/2)),half={...P};for(const id of old)delete half[id];if(put(PKEY,half))dropPics(old)}
+  if(!put(CKEY,C)){const half=C.slice(-Math.floor(C.length/2));if(put(CKEY,half))C=half}},300)};
+// pictures dropped (the newest MAXP are kept): entries stop pointing at them
+function dropPics(ids){if(!ids.length)return;for(const id of ids)delete P[id];const gone=new Set(ids);for(const e of E)if(gone.has(e.pic))delete e.pic}
 const last=()=>E[E.length-1];
 const match=()=>last()?last().match:1;
-const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,S.ps]);
+// an entry's position: the advice shown is matched to it, so everything the advice depends on is in it (discards, cards
+// drawn this turn, cards in the deck, trades left and the rules settings)
+const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,S.ps,S.disc,S.fr,settingsOf(S)]);
 const txtCard=c=>c[0]<0?'?':R[c[0]]+(c[1]||'');
 const boardTxt=b=>b.map((x,i)=>x===0?'.':x===2?'JKR':R[i]).join(' ');
 const who=p=>p===0?'You':'House';
@@ -53,7 +68,7 @@ function check(prev,cur,set){
     const s=h.filter(c=>c[1]==='~').map(c=>R[c[0]]);if(s.length)probs.push(`${p?'House':'Your'} ${s.join(', ')} read without confidence: check it`)});
   if(!prev||prev.match!==cur.match)return {probs,notes,events};
   // plays: who played is whoever's hand lost that card (else whose turn it was); points are counted in turn order
-  const placed=[],gain=[0,0],lost=[0,1].map(p=>minus(prev.h[p],cur.h[p]));
+  const placed=[],caps=[],gain=[0,0],lost=[0,1].map(p=>minus(prev.h[p],cur.h[p]));
   for(let i=0;i<13;i++){const a=prev.b[i],b=cur.b[i];if(a===b)continue;
     if(a===0){const c=b===2?13:i;
       let p=[0,1].find(q=>lost[q].includes(c));if(p!==undefined)lost[p].splice(lost[p].indexOf(c),1);
@@ -61,14 +76,17 @@ function check(prev,cur,set){
         p=had.includes(prev.turn)?prev.turn:had.length?had[0]:unk.includes(prev.turn)?prev.turn:unk.length?unk[0]:-1}
       if(p<0)probs.push(`${R[c]} appeared at slot ${R[i]}, but it was in neither hand`);
       placed.push({i,c,p})}
-    else if(a===2&&b===1){const p=[0,1].find(q=>lost[q].includes(i));events.push(`${p===undefined?'Joker':who(p)+' took the Joker'} at ${R[i]} with a ${R[i]}`);if(p!==undefined)gain[p]+=set.cap}
+    else if(a===2&&b===1){let p=[0,1].find(q=>lost[q].includes(i));if(p!==undefined)lost[p].splice(lost[p].indexOf(i),1);
+      events.push(`${p===undefined?'Joker':who(p)+' took the Joker'} at ${R[i]} with a ${R[i]}`);if(p!==undefined)gain[p]+=set.cap;caps.push({i,p:p===undefined?-1:p})}
     else probs.push(`Slot ${R[i]} went from ${a===1?'card':'Joker'} to ${b===0?'empty':b===1?'card':'Joker'}: a board card never leaves or changes`)}
   placed.sort((x,y)=>(x.p!==prev.turn)-(y.p!==prev.turn));const bb=prev.b.slice();
   for(const x of placed){const pts=slotPts(bb,x.i);bb[x.i]=x.c===13?2:1;if(x.p>=0)gain[x.p]+=pts;
     events.push(`${x.p<0?'Someone':who(x.p)} played ${R[x.c]} at ${R[x.i]} (+${pts})`)}
   // with both scores read from the screen, the points must match the rules
-  if(cur.scoreRead&&prev.scoreRead&&cur.scoreRead.every(Boolean)&&prev.scoreRead.every(Boolean)&&placed.length&&placed.length<=2)
-    for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds!==gain[p]&&ds>=0)probs.push(`${who(p)} scored ${ds>=0?'+':''}${ds} on screen, but the rules give +${gain[p]} for ${placed.filter(x=>x.p===p).length?'that play':'no play'}: a misread, or a scoring rule to check`)}
+  // (a capture, a rank played onto its Joker, scores the capture setting)
+  const plays=placed.concat(caps);
+  if(cur.scoreRead&&prev.scoreRead&&cur.scoreRead.every(Boolean)&&prev.scoreRead.every(Boolean)&&plays.length&&plays.length<=2&&caps.every(x=>x.p>=0))
+    for(const p of [0,1]){const ds=cur.sc[p]-prev.sc[p];if(ds!==gain[p]&&ds>=0)probs.push(`${who(p)} scored ${ds>=0?'+':''}${ds} on screen, but the rules give +${gain[p]} for ${plays.filter(x=>x.p===p).length?'that play':'no play'}: a misread, or a scoring rule to check`)}
   if(placed.length>2)probs.push(`${placed.length} cards appeared on the board at once: some steps were missed`);
   const empty=cur.b.every(x=>x===0);
   const boardMoved=cur.b.some((v,i)=>v!==prev.b[i]);   // a capture changes the board too: it is not a trade
@@ -105,7 +123,7 @@ function add(S,src,meta){
   if(e.problems.length&&meta&&meta.canvas){try{const cv=meta.canvas,w=Math.min(640,cv.width),k=w/cv.width,t=document.createElement('canvas');
       t.width=w;t.height=Math.round(cv.height*k);t.getContext('2d').drawImage(cv,0,0,t.width,t.height);
       const id='p'+e.n+'_'+Date.now();P[id]=t.toDataURL('image/jpeg',0.6);e.pic=id;
-      const ks=Object.keys(P);if(ks.length>MAXP)for(const k2 of ks.slice(0,ks.length-MAXP))delete P[k2]}catch(err){}}
+      const ks=Object.keys(P);if(ks.length>MAXP)dropPics(ks.slice(0,ks.length-MAXP))}catch(err){}}
   // a card identified later by hand fills the "?" it replaced in earlier entries of the same run
   if(meta&&meta.corrected){const {p,r}=meta.corrected;
     for(let i=E.length-1;i>=0&&E[i].match===m;i--){const k=E[i].h[p].findIndex(c=>c[0]<0);if(k<0)break;
@@ -120,14 +138,16 @@ function state(S,src,meta){if(src==='load')return;   // page opened: nothing cha
   const lastSig=pending?pending.sig:last()?last().sig:null;
   if(src==='manual'){if(sig===lastSig)return;clearTimeout(timer);pending={S:snap,sig};
     timer=setTimeout(()=>{const p=pending;pending=null;if(p&&(!last()||last().sig!==p.sig))add(p.S,'manual',null)},1500);return}
-  if(pending){clearTimeout(timer);const p=pending;pending=null;if(!last()||last().sig!==p.sig)add(p.S,'manual',null)}
+  flush();
   if(sig===(last()&&last().sig)&&!(meta&&(meta.action||meta.corrected)))return;
   add(snap,src,meta)}
+// a hand edit still waiting to be logged is logged now (before another change, a new match or an export)
+function flush(){if(!pending)return;clearTimeout(timer);const p=pending;pending=null;if(!last()||last().sig!==p.sig)add(p.S,'manual',null)}
 function advice(S,info){lastAdvice={sig:sigOf(S),info};const l=last();if(l&&l.sig===lastAdvice.sig){l.advice=info;save();draw()}}
-function newMatch(){const l=last();if(l)l.endMarked=true;E.push({n:(l?l.n:0)+1,match:match()+1,time:new Date().toISOString(),src:'new-game',
-  turn:0,sc:[0,0],b:Array(13).fill(0),h:[[],[]],sig:'',events:['New game pressed'],problems:[],notes:[]});save();draw()}
+function newMatch(){flush();const l=last();if(l)l.endMarked=true;E.push({n:(l?l.n:0)+1,match:match()+1,time:new Date().toISOString(),src:'new-game',
+  turn:0,sc:[0,0],b:Array(13).fill(0),h:[[],[]],sig:'',events:['New game pressed'],problems:[],notes:[]});if(E.length>MAXE)E=E.slice(-MAXE);save();draw()}
 function closeup(c){C.push({time:new Date().toISOString(),match:match(),...c});if(C.length>MAXC)C=C.slice(-MAXC);save()}
-function exportObj(){return {format:'portau-log',version:1,exported:new Date().toISOString(),page:location.href.split('#')[0],legend:LEGEND,
+function exportObj(){flush();return {format:'portau-log',version:1,exported:new Date().toISOString(),page:location.href.split('#')[0],legend:LEGEND,
   entries:E.map(e=>{const o={n:e.n,match:e.match,time:e.time,src:e.src,turn:who(e.turn),score:e.sc.join('-'),board:boardTxt(e.b),
       you:e.h[0].map(txtCard).join(' '),house:e.h[1].map(txtCard).join(' ')};
     o.score_from_screen=e.scoreRead?(e.scoreRead[0]&&e.scoreRead[1]?'both':e.scoreRead[0]?'you only':e.scoreRead[1]?'House only':'no'):'no';
@@ -140,14 +160,14 @@ function download(){const blob=new Blob([JSON.stringify(exportObj(),null,1)],{ty
   const d=new Date(),pad=x=>String(x).padStart(2,'0');a.href=URL.createObjectURL(blob);
   a.download=`portau-log-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-${pad(d.getHours())}${pad(d.getMinutes())}.json`;
   document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
-function clear(){if(!confirm('Delete the whole match log in this browser?'))return;E=[];P={};C=[];lastAdvice=null;save();draw()}
+function clear(){if(!confirm('Delete the whole match log in this browser?'))return;clearTimeout(timer);pending=null;E=[];P={};C=[];lastAdvice=null;save();draw()}
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 function draw(){const L=$('lgList');if(!L)return;const m=match(),cur=E.filter(e=>e.match===m),bad=E.filter(e=>e.problems&&e.problems.length).length;
   $('lgSum').textContent=E.length?`Match ${m}: ${cur.length} entr${cur.length===1?'y':'ies'}. ${E.length} in all, ${bad} need${bad===1?'s':''} review.`:'Nothing recorded yet. Every change of the game state is logged here.';
   L.innerHTML=cur.slice(-40).reverse().map(e=>{const flag=e.problems&&e.problems.length;
     const top=e.advice&&e.advice.options&&e.advice.options[0];
     return `<li class="lg${flag?' bad':''}"><div class="lgh"><b>#${e.n}</b> <span class="note">${e.time.slice(11,19)} · ${esc(e.src)} · ${who(e.turn)} to move · ${e.sc.join('–')}</span>`+
-      `${e.pic?` <button data-lgpic="${e.pic}">picture</button>`:''} <button data-lgnote="${e.n}">${e.note?'edit note':'add note'}</button></div>`+
+      `${e.pic&&P[e.pic]?` <button data-lgpic="${esc(e.pic)}">picture</button>`:''} <button data-lgnote="${e.n}">${e.note?'edit note':'add note'}</button></div>`+
       (e.action?`<div>Did: <b>${esc(e.action)}</b></div>`:'')+
       (e.events&&e.events.length?`<div>${e.events.map(esc).join(' · ')}</div>`:'')+
       `<div class="lgs">${esc(boardTxt(e.b))} | You ${esc(e.h[0].map(txtCard).join(' '))} | House ${esc(e.h[1].map(txtCard).join(' '))}</div>`+

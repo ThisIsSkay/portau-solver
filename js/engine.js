@@ -108,7 +108,7 @@ function val0(st,p,d,a,b,opt){
   for(const q of [p,1-p]){if(!st.pd[q])continue;
     const tot=deckTot(st);
     if(!tot){const pd=st.pd.slice();pd[q]=0;st={...st,pd};continue}
-    if(q!==p&&d<2&&st.dn>=3)continue;
+    if(q!==p&&d<2&&Math.min(tot,st.dn)>=3)continue;   // (dn is Infinity when the deck size is unknown: count the cards left)
     let ev=0;for(const [t,c] of outcomes(st))ev+=c/tot*val(drawOne(st,q,t),p,d,-Infinity,Infinity,opt);
     return ev}
   const ms=movesFor(st.b,st.h[p],opt.cap);
@@ -117,15 +117,17 @@ function val0(st,p,d,a,b,opt){
   if(p===0){let v=-Infinity;for(const m of ms){v=Math.max(v,val(apply(st,0,m),1,d-1,a,b,opt));if(v>a)a=v;if(a>=b)break}return v}
   let v=Infinity;for(const m of ms){v=Math.min(v,val(apply(st,1,m),0,d-1,a,b,opt));if(v<b)b=v;if(a>=b)break}return v}
 // Inside the look-ahead, a side with no play either ends its turn or (if it may) trades one dead card and then plays
-// the new card if it can. Further trades and Trade All are only weighed at the root.
+// the new card if it can: as at the root, a turn can only be ended with no play, so a playable draw must be played
+// (the greedy House plays its highest-scoring one). Further trades and Trade All are only weighed at the root.
 function stuck(st,p,d,a,b,opt){const pick=p===0?Math.max:Math.min;
   let v=val({...st,passes:st.passes+1},1-p,d-1,a,b,opt);
   const c=st.h[p].findIndex(x=>x>0);
   if(c<0||!canTrade(st,p,opt))return v;
   const s1=discard(st,p,c,opt),tot=deckTot(s1);if(!tot)return v;
-  let ev=0;for(const [t,n] of outcomes(s1)){const s2=take(s1,p,t);
-    let best=val({...s2,passes:s2.passes+1},1-p,d-1,-Infinity,Infinity,opt);
-    for(const m of movesFor(s2.b,s2.h[p],opt.cap))best=pick(best,val(apply(s2,p,m),1-p,d-1,-Infinity,Infinity,opt));
+  let ev=0;for(const [t,n] of outcomes(s1)){const s2=take(s1,p,t),ms=movesFor(s2.b,s2.h[p],opt.cap);let best;
+    if(!ms.length)best=val({...s2,passes:s2.passes+1},1-p,d-1,-Infinity,Infinity,opt);
+    else if(p===1&&opt.greedy)best=val(apply(s2,1,ms[0]),0,d-1,-Infinity,Infinity,opt);
+    else{best=p===0?-Infinity:Infinity;for(const m of ms)best=pick(best,val(apply(s2,p,m),1-p,d-1,-Infinity,Infinity,opt))}
     ev+=n/tot*best}
   return pick(v,ev)}
 function V(st,p,d,opt){return val(st,p,d,-Infinity,Infinity,opt)}

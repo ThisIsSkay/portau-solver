@@ -7,19 +7,30 @@ const DEF={b:[0,0,1,0,0,0,1,0,0,2,0,1,0],h:[[0,4,8,13],[1,5,9,12]],sc:[9,7],turn
   fr:[[],[]],pf:-1,pfN:0,tl:[null,null],disc:Array(14).fill(0),ob:'win',ac:0,rc:0,cr:4,cj:4};
 const okHand=a=>Array.isArray(a)&&a.length<=4&&a.every(r=>Number.isInteger(r)&&r>=0&&r<14);
 const valid=x=>x&&Array.isArray(x.b)&&x.b.length===13&&x.b.every(v=>v===0||v===1||v===2)&&Array.isArray(x.h)&&x.h.length===2&&x.h.every(okHand)&&Array.isArray(x.sc)&&x.sc.length===2;
-let S=null,hist=[],lastRes=[],token=0,logSrc=null,logMeta=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
+let S=null,hist=[],lastRes=[],lastPos='',token=0,logSrc=null,logMeta=null,TS=null;   // logSrc/logMeta: where the next change came from (for js/log.js)
 let unread=null;   // cards the last scan could not read, per side, with the hands it left (stale once the hands change)
 const unreadN=p=>unread&&unread.h[p]===S.h[p].join()?unread.n[p]:0;
+// a saved position is checked field by field: a value it cannot hold (an older version's save, or one edited by hand)
+// is replaced by the default rather than breaking the page
+const intIn=(v,lo,hi)=>typeof v==='number'&&Number.isFinite(v)?Math.min(hi,Math.max(lo,Math.round(v))):null;
+const oneOf=(v,list)=>list.includes(v)?v:list[0];
 try{const x=JSON.parse(localStorage.getItem(KEY));if(valid(x)){if(x.dpv!==2){if(x.dp===4)x.dp=6;x.dpv=2}   // deeper default: 6 keeps the 4-play answer when time runs out
   S={...DEF,...x};
-  if(!Array.isArray(S.tl))S.tl=[null,null];                       // older saves kept one number
+  S.turn=S.turn===1?1:0;S.sc=S.sc.map(v=>intIn(Number(v),0,999)??0);
+  // (a deck count or trades left it cannot be: unknown / no limit, rather than a number that changes the advice)
+  const orNull=v=>Number.isInteger(v)&&v>=0&&v<=99?v:null;
+  S.tl=Array.isArray(S.tl)&&S.tl.length===2?S.tl.map(orNull):[null,null];   // older saves kept one number
   if(!Array.isArray(S.fr)||S.fr.length!==2||!S.fr.every(okHand))S.fr=[[],[]];
-  if(!Array.isArray(S.disc)||S.disc.length!==14)S.disc=Array(14).fill(0);
-  S.sc=S.sc.map(v=>Math.max(0,Number(v)||0));delete S.tt}}catch(e){}
+  S.disc=Array.isArray(S.disc)&&S.disc.length===14?S.disc.map(v=>intIn(v,0,99)??0):Array(14).fill(0);
+  S.dn=orNull(S.dn);S.ps=intIn(S.ps,0,99)??0;S.pf=S.pf===0||S.pf===1?S.pf:-1;S.pfN=intIn(S.pfN,0,4)??0;
+  S.cr=intIn(S.cr,1,9)??4;S.cj=intIn(S.cj,0,20)??4;S.tc=oneOf(S.tc,[1,2]);S.ac=oneOf(S.ac,[0,1,2]);S.rc=oneOf(S.rc,[0,1]);S.cap=oneOf(S.cap,[0,1]);
+  S.dp=oneOf(S.dp,[6,4,2]);S.hm=oneOf(S.hm,['best','greedy']);S.ob=oneOf(S.ob,['win','win0','points']);delete S.tt}}catch(e){S=null}
 if(!S)S=JSON.parse(JSON.stringify(DEF));
 const $=id=>document.getElementById(id);
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
-const push=()=>{hist.push(JSON.stringify(S));if(hist.length>80)hist.shift()};
+const push=()=>{hist.push(JSON.stringify({S,TS}));if(hist.length>80)hist.shift()};   // with the turn's start (TS), which Undo restores too
+// the position an answer was worked out for: board, hands and whose turn (a score edit does not make it stale)
+const posSig=()=>S.b.join('')+'|'+S.h.map(h=>h.join(',')).join('/')+'|'+S.turn;
 const counts=list=>{const c=Array(14).fill(0);for(const r of list)c[r]++;return c};
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const sg=x=>{const r=Math.round(x*10)/10;return (r>0?'+':r<0?'−':'±')+Math.abs(r).toFixed(1)};
@@ -29,7 +40,9 @@ const mvText=m=>m.cap?`${R[m.c]} onto the Joker at ${R[m.s]}`:m.c===13?`Joker at
 const over=()=>S.b.every(x=>x);
 const comp=()=>({copies:S.cr,jokers:S.cj});
 const limit=r=>r===13?S.cj:S.cr;
-const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?0:0.5,
+// tie: what a draw is worth to the side to move. With "a tie counts as a loss" for you, a draw counts fully for the House
+// on its turn, so 1 - value is exactly your chance of winning.
+const opts=(view)=>({jb:3,cap:S.cap,greedy:view===0&&S.hm==='greedy',obj:S.ob==='points'?'points':'win',tie:S.ob==='win0'?view:0.5,
   tc:S.tc,recycle:!!S.rc,allCost:S.ac,tradeDepth:2,leaf:'learned'});
 // Cards seen: board, both hands, and discards that left the game.
 function seen(){const c=counts([...S.h[0],...S.h[1]]);S.b.forEach((x,i)=>{if(x===1)c[i]++;if(x===2)c[13]++});
@@ -42,7 +55,11 @@ function baseState(view){// engine's player 0 is always the side to move
   let st={b:S.b.slice(),h:[h0,h1],sc:S.sc.slice(),pd:[0,0],dk:deckFrom(S.b,h0,h1,comp(),S.rc?null:S.disc),
     dn:S.dn==null?Infinity:S.dn,passes:S.ps>=1?1:0,el:eligible(view),tl};
   if(view===1)st={...st,h:[h1,h0],sc:[S.sc[1],S.sc[0]],tl:[tl[1],tl[0]]};
-  if(sum(st.h[1])<4&&st.dn>0&&sum(st.dk)>0)st.pd[1]=1;   // opponent's new card not entered yet: average it
+  // the other side's card(s) not entered yet: average over them. Cards it holds that the scanner could not read count too
+  // (up to 2; more would make the search too slow). The deck count (if entered) is already past those draws, as in the
+  // game, so it is raised by them here for the search to take them again.
+  const miss=4-sum(st.h[1]);
+  if(miss>0&&st.dn>0&&sum(st.dk)>0){const n=Math.min(miss,unreadN(1-view)>=2?2:1,sum(st.dk));st.pd[1]=n;if(Number.isFinite(st.dn))st.dn+=n}
   return st}
 function drawRail(best){
   $('rail').innerHTML=S.b.map((x,i)=>{const p=x?0:slotPts(S.b,i),isB=best&&best.s===i,tag=x===1?'card':x===2?'Joker':'';
@@ -84,14 +101,16 @@ let SW=null,swBusy=false,swOff=location.protocol==='file:'||typeof Worker==='und
 function inWorker(my,job,show,fallback){if(swOff)return false;
   try{if(SW&&swBusy){SW.terminate();SW=null}if(!SW)SW=new Worker('js/solver-worker.js')}catch(e){swOff=true;return false}
   const w=SW;swBusy=true;
-  w.onmessage=e=>{const d=e.data;if(d.done)swBusy=false;if(my===token)show(d.res,d.used,d.done)};
-  w.onerror=e=>{e.preventDefault();swOff=true;swBusy=false;w.terminate();if(SW===w)SW=null;if(my===token)fallback()};
+  // a worker already stopped for a newer position can still deliver a late message or error (a script load that failed
+  // after it was stopped): that says nothing about the worker now in use, so it changes nothing
+  w.onmessage=e=>{if(SW!==w)return;const d=e.data;if(d.done)swBusy=false;if(my===token)show(d.res,d.used,d.done)};
+  w.onerror=e=>{e.preventDefault();w.terminate();if(SW!==w)return;SW=null;swBusy=false;swOff=true;if(my===token)fallback()};
   w.postMessage(job);return true}
 function analyse(){
   const me=S.turn===0,who=me?'You':'The House',view=S.turn;
   if(over()){$('verdict').innerHTML=`<div class="big">Game over. ${S.sc[0]>S.sc[1]?'You win':S.sc[0]<S.sc[1]?'House wins':'Draw'} ${S.sc[0]}–${S.sc[1]}</div><div class="why">All 13 slots are filled.</div>`;
     $('out').innerHTML='<p class="note">Press New game to start again.</p>';$('mvTitle').textContent='Game over';$('verdict').classList.remove('busy');return}
-  const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1];
+  const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1],pos=posSig();
   const hs=sum(st.h[0]),deckLeft=st.dn>0&&sum(st.dk)>0,os=sum(st.h[1]);
   const sn=seen(),over4=R.filter((r,i)=>sn[i]>limit(i));
   // a card the scanner saw but could not read is not a card still to come: say so, and where to fix it
@@ -125,11 +144,14 @@ function analyse(){
     stepOpt()};
   stepDepth()}
   function show(raw,used,done){
-  const res=raw.map(r=>({...r,edge:r.v-diff,hn:r.type==='play'?movesFor(apply(st,0,r.m).b,st.h[1],S.cap)[0]||null:null}));
+  // the other side's best play next (none if this play fills the last slot: the game is over)
+  const res=raw.map(r=>{let hn=null,last=false;if(r.type==='play'){const b2=apply(st,0,r.m).b;last=full(b2);if(!last)hn=movesFor(b2,st.h[1],S.cap)[0]||null}
+    return {...r,edge:r.v-diff,hn,last}});
   const greedySort=!me&&S.hm==='greedy';
-  res.sort((a,b)=>greedySort&&a.type==='play'&&b.type==='play'?b.m.pts-a.m.pts:
-    b.depth-a.depth||(win?b.v-a.v:Math.round(b.edge*10)-Math.round(a.edge*10))||(b.m?b.m.pts:0)-(a.m?a.m.pts:0));
-  lastRes=res;const r=res[0];
+  // a greedy House plays its highest-scoring card whenever it has a play (as the search assumes): plays first, by points
+  res.sort((a,b)=>{if(greedySort){const pa=a.type==='play',pb=b.type==='play';if(pa!==pb)return pb-pa;if(pa&&b.m.pts!==a.m.pts)return b.m.pts-a.m.pts}
+    return b.depth-a.depth||(win?b.v-a.v:Math.round(b.edge*10)-Math.round(a.edge*10))||(b.m?b.m.pts:0)-(a.m?a.m.pts:0)});
+  lastRes=res;lastPos=pos;const r=res[0];
   const tcN=S.tc,acN=S.ac,tradesNote=[];
   const el=eligible(view);
   if(!res.some(x=>x.type==='trade')){
@@ -137,18 +159,20 @@ function analyse(){
     else if(st.tl[0]<=0)tradesNote.push('no trades left this match');
     else if(!sum(el))tradesNote.push('every card in hand was drawn this turn, so none can be traded');}
   const nowTxt=x=>x.type==='play'?(x.m.cap?`${S.cap?'+'+S.cap:'0'}, takes Joker`:'+'+x.m.pts):x.type==='trade'?'−'+tcN:x.type==='all'?(acN?'−'+acN:'0'):'0';
-  const what=x=>x.type==='play'?(x.hn?`then ${me?'House':'you'} +${x.hn.pts} at ${R[x.hn.s]}`:`${me?'House':'you'} can't score next`):
+  const shown=os<4&&deckLeft?' (with the cards shown)':'';   // its hand is not complete: a missing card may do better
+  const what=x=>x.type==='play'?(x.last?'fills the last slot: game over':x.hn?`then ${me?'House':'you'} +${x.hn.pts} at ${R[x.hn.s]}${shown}`:`${me?'House':'you'} can't score next${shown}`):
     x.type==='trade'?`${pc(x.hit)} the new card is playable; same turn continues`:
     x.type==='all'?`new hand, turn ends; ${pc(x.hit)} it has a play`:'turn passes, no cost';
-  const valTxt=x=>win?pc(x.v):sg(x.edge),valCls=x=>win?'':cls(x.edge);
+  const mine=!me&&S.ob==='win0';   // House's turn, a tie counts as a loss for you: show your chance, not the House's
+  const valTxt=x=>win?pc(mine?1-x.v:x.v):sg(x.edge),valCls=x=>win?'':cls(x.edge);
   $('mvTitle').textContent=(me?'Your':"The House's")+' options, best first';
-  $('out').innerHTML=warn+`<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Now</th><th>What happens</th><th class="n">${win?(me?'Win chance':'House win chance'):(me?'Edge':'House edge')}</th><th></th></tr></thead><tbody>`+
+  $('out').innerHTML=warn+`<div class="scroll"><table><thead><tr><th>Option</th><th class="n">Now</th><th>What happens</th><th class="n">${win?(me?'Win chance':mine?'Your win chance':'House win chance'):(me?'Edge':'House edge')}</th><th></th></tr></thead><tbody>`+
     res.map((x,i)=>`<tr class="${i?'':'top1'}${x.depth<used?' shallow':''}"${x.depth<used?` title="Only looked ${x.depth} plays ahead: well behind the best after that"`:''}><td>${optText(x,me)}</td><td class="n">${nowTxt(x)}</td><td>${what(x)}</td><td class="n ${valCls(x)}">${valTxt(x)}</td><td><button data-opt="${i}">${me?'Did this':'House did this'}</button></td></tr>`).join('')+
     `</tbody></table></div><p class="note">Look-ahead: ${used} plays${used<S.dp?' (cut short to stay quick; it deepens as the board fills)':''}.${tradesNote.length?' Trades: '+tradesNote.join('; ')+'.':''}${me?'':greedySort?' Plays sorted by points now, since you assume a greedy House.':' Assumes you answer well.'}</p>`;
   const after=r.type==='trade'?' Then add the card you draw (or scan); the page re-solves with it.':'';
   const head=r.type==='play'?`${who} should play <b>${mvText(r.m)}</b>`:r.type==='trade'?`${who} should <b>${optText(r,me).replace(/^Trade/,'trade')}</b> (−${tcN})`:
     `${me?'No play. Best option':'House has no play. Its best option'}: <b>${optText(r,me)}</b>`;
-  const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}`:''}.`:what(r)+'.';
+  const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.last?', the last slot: game over':r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}${shown}`:''}.`:what(r)+'.';
   if(!me){// the House's turn: nothing for you to do; its likely move is shown as information, not as advice
     const likely=r.type==='play'?`play ${mvText(r.m)}`:optText(r,false).replace(/^Trade/,'trade').replace(/^End/,'end');
     $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).${unreadNote}</div>`}
@@ -156,20 +180,22 @@ function analyse(){
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
   drawRail(r.type==='play'?r.m:null)}}
-function playMove(m){const p=S.turn,k=S.h[p].indexOf(m.c);if(k<0)return;push();
-  S.h[p].splice(k,1);
+function playMove(m){const p=S.turn,k=S.h[p].indexOf(m.c);if(k<0)return;
+  if(m.cap?S.b[m.s]!==2||m.c!==m.s:S.b[m.s]!==0||(m.c!==13&&m.c!==m.s))return;   // that slot no longer takes this card
+  push();S.h[p].splice(k,1);
   if(m.cap){S.h[p].push(13);S.b[m.s]=1;S.sc[p]+=S.cap}
-  else{S.b[m.s]=m.c===13?2:1;S.sc[p]+=m.pts;if(S.dn!=null&&S.dn>0)S.dn--}
+  else{S.sc[p]+=slotPts(S.b,m.s);S.b[m.s]=m.c===13?2:1;if(S.dn!=null&&S.dn>0)S.dn--}
   S.h[p].sort((a,b)=>a-b);S.ps=0;resetTurn();S.turn=1-p;render()}
 function doTrade(x){const p=S.turn;if(S.sc[p]<Math.max(1,S.tc)||(S.tl[p]!=null&&S.tl[p]<=0))return;
   const el=eligible(p);let c=x.c;
   if(x.dead){c=S.h[p].find(r=>r<13&&S.b[r]===1&&el[r]>0);if(c===undefined)return}
   if(!(el[c]>0))return;push();
+  if(!TS||TS.b!==S.b.join()||TS.turn!==S.turn)turnStart();
   S.h[p].splice(S.h[p].indexOf(c),1);S.sc[p]-=S.tc;if(S.tl[p]!=null)S.tl[p]=Math.max(0,S.tl[p]-1);
   if(!S.rc)S.disc[c]++;else if(S.dn!=null)S.dn++;
   if(S.dn!=null&&S.dn>0)S.dn--;
-  if(S.pf!==p){S.pf=p;S.pfN=0}S.pfN++;render()}
-function doOption(i){const x=lastRes[i];if(!x)return;
+  if(S.pf!==p){S.pf=p;S.pfN=0}S.pfN++;TS.T++;render()}   // the page is now one trade past the turn's start
+function doOption(i){const x=lastRes[i];if(!x||lastPos!==posSig())return;   // answers shown are for an older position
   logSrc='did';logMeta={action:`${S.turn?'House':'You'}: ${optText(x,S.turn===0)} (option ${i+1} of ${lastRes.length})`};
   try{doOption0(x)}finally{logSrc=null;logMeta=null}}
 function doOption0(x){const p=S.turn;
@@ -190,20 +216,20 @@ document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||
   else if(d.add!==undefined)addCard(+d.add,+d.r);
   else if(d.i!==undefined)removeCard(+d.p,+d.i);
   else if(d.opt!==undefined)doOption(+d.opt);
-  else if(d.dc!==undefined){push();S.disc[+d.dc]=Math.max(0,S.disc[+d.dc]-1);render()}
-  else if(d.adddc!==undefined){const r=+d.adddc;if(seen()[r]<limit(r)){push();S.disc[r]++;render()}}});
-$('tMe').onclick=()=>{if(S.turn!==0){S.turn=0;resetTurn();render()}};
-$('tHouse').onclick=()=>{if(S.turn!==1){S.turn=1;resetTurn();render()}};
-$('undo').onclick=()=>{if(hist.length){S=JSON.parse(hist.pop());logSrc='undo';render()}};
+  else if(d.dc!==undefined){push();const r=+d.dc;if(S.disc[r]>0){S.disc[r]--;base(t=>t.disc[r]--)}render()}
+  else if(d.adddc!==undefined){const r=+d.adddc;if(seen()[r]<limit(r)){push();S.disc[r]++;base(t=>t.disc[r]++);render()}}});
+$('tMe').onclick=()=>{if(S.turn!==0){push();S.turn=0;resetTurn();render()}};
+$('tHouse').onclick=()=>{if(S.turn!==1){push();S.turn=1;resetTurn();render()}};
+$('undo').onclick=()=>{if(hist.length){const x=JSON.parse(hist.pop());S=x.S;TS=x.TS;logSrc='undo';render()}};
 $('reset').onclick=()=>{push();TS=null;if(window.PortauLog)PortauLog.newMatch();S={...DEF,b:Array(13).fill(0),h:[[],[]],sc:[0,0],disc:Array(14).fill(0),tl:[null,null],fr:[[],[]],
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
 $('s0').onchange=e=>{push();S.sc[0]=num(e.target.value,0);render()};
 $('s1').onchange=e=>{push();S.sc[1]=num(e.target.value,0);render()};
-$('tl0').onchange=e=>{S.tl[0]=optNum(e.target.value);render()};
-$('tl1').onchange=e=>{S.tl[1]=optNum(e.target.value);render()};
-$('dn').onchange=e=>{S.dn=e.target.value===''?null:num(e.target.value,0,99);render()};
+$('tl0').onchange=e=>{S.tl[0]=optNum(e.target.value);baseTl(0);render()};
+$('tl1').onchange=e=>{S.tl[1]=optNum(e.target.value);baseTl(1);render()};
+$('dn').onchange=e=>{S.dn=e.target.value===''?null:num(e.target.value,0,99);base(t=>{t.dn=S.dn==null?null:S.dn+(S.rc?0:t.T)});render()};
 $('tc').onchange=e=>{S.tc=+e.target.value;render()};
 $('ac').onchange=e=>{S.ac=+e.target.value;render()};
 $('rc').onchange=e=>{S.rc=+e.target.value;render()};
@@ -221,30 +247,57 @@ $('hm').onchange=e=>{S.hm=e.target.value;render()};
 // not there at the start were drawn by trading (they can be played, not traded). When a rank comes back the hand looks
 // the same, so the rank the advice said to trade is marked instead (or a dead card). This is worked out afresh on
 // every read, so a read that lags or skips steps cannot leave stale marks behind.
-let TS=null;
-function turnStart(){TS={turn:S.turn,b:S.b.join(),h:S.h.map(h=>h.slice()),sc:S.sc.slice(),disc:S.disc.slice(),dn:S.dn,tl:S.tl.slice()}}
+// TS.T: trades the last read worked out (what the baseline is ahead of S by); TS.scOk: the starting score was read (else
+// the first score read later becomes the start); TS.minc: fewest of each rank the mover's full hand showed this turn (a
+// rank that dipped and is back was traded away and drawn again).
+function turnStart(scOk){const p=S.turn;TS={turn:p,b:S.b.join(),h:S.h.map(h=>h.slice()),sc:S.sc.slice(),scOk:scOk||[true,true],disc:S.disc.slice(),dn:S.dn,tl:S.tl.slice(),
+  T:0,minc:S.h[p].length===4?counts(S.h[p]):null}}
+// an edit made by hand during the turn moves the baseline with it, so the next read keeps it
+function base(fn){if(TS&&TS.b===S.b.join()&&TS.turn===S.turn)fn(TS)}
+function baseTl(q){base(t=>{t.tl[q]=S.tl[q]==null?null:S.tl[q]+(q===t.turn?t.T:0)})}
+const diffN=(a,b)=>{const c=counts(a);let n=0;for(const x of b)if(c[x]>0)c[x]--;else n++;return n};   // cards of b not in a
 function tradeRank(p,avail){const a=lastRes[0],dead=()=>{const d=TS.h[p].find(r=>r<13&&S.b[r]===1&&avail[r]>0);return d===undefined?null:d};
   if(a&&a.type==='trade'&&S.turn===p){if(a.dead)return dead();if(avail[a.c]>0)return a.c}
   return dead()}
 window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
-  const oldB=S.b.join(),oldTurn=S.turn;
+  const oldB=S.b.slice(),oldH=S.h.map(h=>h.slice()),oldTurn=S.turn,read=[0,1].map(p=>!!(r.scores&&r.scores[p]!=null));
   if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screen
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   unread={h:S.h.map(h=>h.join()),n:[0,1].map(p=>meta&&meta.cards&&meta.cards[p]?meta.cards[p].filter(c=>c.r==null).length:0)};
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn)S.turn=r.turn;
-  if(!TS||S.b.join()!==oldB||S.turn!==oldTurn||TS.turn!==S.turn){resetTurn();turnStart()}
-  else{const p=S.turn,q=1-p,T=S.tc>0?Math.round((TS.sc[p]-S.sc[p])/S.tc):0;
+  const boardMoved=S.b.join()!==oldB.join();
+  if(!TS||boardMoved||S.turn!==oldTurn||TS.turn!==S.turn){
+    // the turn that ended. Each card that landed in an empty slot was a normal play and drew a card (a card onto a Joker
+    // draws none). A turn that passed with no card played but a different hand was Trade All & End Turn: the old hand
+    // was discarded and 4 cards drawn (2+ cards must differ, so one misread card is not taken for it).
+    if(TS&&!oldB.some((x,i)=>x&&!S.b[i])){
+      const k=S.b.filter((x,i)=>x&&!oldB[i]).length;
+      if(k&&S.dn!=null)S.dn=Math.max(0,S.dn-k);
+      const m=oldTurn;
+      if(!boardMoved&&S.turn!==oldTurn&&TS.turn===m&&oldH[m].length===4&&S.h[m].length===4&&diffN(oldH[m],S.h[m])>=2){
+        if(!S.rc)for(const x of oldH[m])S.disc[x]++;
+        if(S.dn!=null&&!S.rc)S.dn=Math.max(0,S.dn-4)}}
+    resetTurn();turnStart(read)}
+  else{const p=S.turn,q=1-p;
+    // the starting score was not read: the first score read this turn is the start (plus a point per card changed since)
+    if(!TS.scOk[p]&&read[p]){TS.sc[p]=S.sc[p]+diffN(TS.h[p],S.h[p])*S.tc;TS.scOk[p]=true}
+    const T=S.tc>0?Math.round((TS.sc[p]-S.sc[p])/S.tc):0;
+    if(S.h[p].length===4){const n=counts(S.h[p]);TS.minc=TS.minc?TS.minc.map((v,x)=>Math.min(v,n[x])):n}
     // marks on the other side's hand never carry over (only the side to move trades)
     S.fr[q]=[];
     if(T>0&&T<=4){const t0=counts(TS.h[p]),n=counts(S.h[p]),gone=[],fr=[];
       for(let x=0;x<14;x++){for(let k=n[x];k<t0[x];k++)gone.push(x);for(let k=t0[x];k<n[x];k++)if(fr.length<T)fr.push(x)}
+      // copies that left and came back since the turn began: traded away, then drawn again
+      if(TS.minc)for(let x=0;x<14;x++)for(let k=TS.minc[x];k<Math.min(n[x],t0[x])&&fr.length<T;k++){fr.push(x);gone.push(x)}
       const avail=n.slice();for(const x of fr)avail[x]--;
       for(let k=gone.length;k<T&&fr.length<T;k++){const g=tradeRank(p,avail);if(g==null)break;avail[g]--;fr.push(g);gone.push(g)}
       S.fr[p]=fr;
-      if(!S.rc){S.disc=TS.disc.slice();for(const x of gone.slice(0,T))S.disc[x]++}
-      if(TS.dn!=null)S.dn=Math.max(0,TS.dn-T);
-      if(TS.tl[p]!=null)S.tl[p]=Math.max(0,TS.tl[p]-T);S.pf=-1;S.pfN=0}
-    else{// no trade seen on screen: keep marks made by "Did this" and by adding the drawn card by hand
+      if(!S.rc){S.disc=TS.disc.map(v=>Math.max(0,v));for(const x of gone.slice(0,T))S.disc[x]++}
+      if(TS.dn!=null)S.dn=S.rc?TS.dn:Math.max(0,TS.dn-T);   // a discard that goes back into the deck leaves its count as it was
+      if(TS.tl[p]!=null)S.tl[p]=Math.max(0,TS.tl[p]-T);S.pf=-1;S.pfN=0;TS.T=T}
+    else{// no trade seen on screen. Trades an earlier read worked out are undone (its score was misread); marks made by
+      // "Did this" and by adding the drawn card by hand are kept
+      if(TS.T){if(!S.rc)S.disc=TS.disc.map(v=>Math.max(0,v));S.dn=TS.dn;S.tl[p]=TS.tl[p];TS.T=0}
       const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
       if(S.pf===p&&S.pfN>0){const o=counts(TS.h[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
       S.fr[p]=fr}}

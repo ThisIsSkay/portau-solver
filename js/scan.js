@@ -158,10 +158,11 @@ let boardT=null;
 function boardTemplate(){if(boardT)return boardT;const b=PORTAU_TEMPLATES.board;if(!b)return null;
   const a=new Float32Array(b.w*b.h);for(let i=0;i<a.length;i++)a[i]=parseInt(b.data[i],36);boardT={a,w:b.w,h:b.h};return boardT}
 let hintT=null;   // board template prepared at the size of the previous pose
-function locate(f,hint){const B=boardTemplate();if(!B)return null;
+function locate(f,hint){const B=boardTemplate();if(!B||f.W<160||f.H<90)return null;   // far too small to show the table
   const WW=Math.min(480,f.W),sc=f.W/WW,WH=Math.round(f.H/sc);
   // quick check of the previous pose, on just the board's part of the frame
-  if(hint&&hint.WW===WW&&hint.WH===WH){const th=Math.max(4,Math.round(hint.u*B.h/B.w)),m=2,X=hint.X-m,Y=hint.Y-m,w=hint.u+2*m,h=th+2*m;
+  // (same frame size only: a resized window can give the same 480-wide working size with another scale)
+  if(hint&&hint.fW===f.W&&hint.fH===f.H){const th=Math.max(4,Math.round(hint.u*B.h/B.w)),m=2,X=hint.X-m,Y=hint.Y-m,w=hint.u+2*m,h=th+2*m;
     if(X>=0&&Y>=0&&X+w<=WW&&Y+h<=WH){if(!hintT||hintT.u!==hint.u)hintT={u:hint.u,T:prepT(resample(B.a,B.w,B.h,hint.u,th))};
       const g=edges(grayDown(f,[X*sc,Y*sc,w*sc,h*sc],w,h),w,h),base=hint.base||hint.score,v=ncc(g,w,h,hintT.T,hint.u,th,m,m);
       if(v>base-0.12&&v>0.35)return {...hint,base,score:v}}}
@@ -185,7 +186,7 @@ function locate(f,hint){const B=boardTemplate();if(!B)return null;
       for(let dy=-6;dy<=6;dy++)for(let dx=-6;dx<=6;dx++){const X=bx+dx,Y=bx+dy;if(X<0||Y<0||X+u>fw||Y+th>fh)continue;const v=ncc(E,fw,fh,T,u,th,X,Y);if(v>fb.v)fb={v,u,X,Y}}}
     if(fb.v>0){k=fb.u*fs/BOARD_REF[2];ox=rx+fb.X*fs-BOARD_REF[0]*k;oy=ry+fb.Y*fs-BOARD_REF[1]*k}}
   if(r.score<0.5)return null;          // the real table scores about 0.7; other rows of boxes stay well below
-  return {...r,WW,WH,k,ox,oy}}
+  return {...r,WW,WH,fW:f.W,fH:f.H,k,ox,oy}}
 // Find the PLAYING label (the HUD may sit anywhere left of the table) and say whose turn it is.
 // Coarse search over a small bright-text mask, then refine the best few spots at finer resolution.
 let labelT=null,labelFast=null;
@@ -336,21 +337,24 @@ function statusFeats(src){const f=src.d?src:frame(src);const g=gameArea(f),M=map
 // mem (kept between calls) holds a hand that turns up a "?" on the cards shown before for up to HOLD reads: mid-animation
 // the old card is often voted out a read or two before the new one is agreed on.
 function vote(win,prev,K=3,mem=null,HOLD=5){if(!win||win.length<(prev?K:2*K-1))return null;const last=win[win.length-1];   // nothing shown yet: wait for a full window
+  // undecided: what is shown stays; with nothing shown yet, a slot or a hand waits for more reads (UNSET), and a turn or a
+  // score is left unknown rather than taken from the newest read alone
+  const UNSET={};let unset=false,turnSeen=true;
   const pick=(vals,fb,abstain)=>{const m=new Map();for(const v of vals){if(abstain&&v==null)continue;m.set(v,(m.get(v)||0)+1)}
     let best=null,bn=0;for(const [v,n] of m)if(n>bn){best=v;bn=n}
-    if(bn>=K||(abstain&&m.size===1&&bn>=2))return best;return fb};   // "not read" (null) is no vote for turn and scores
-  const board=last.board.map((_,i)=>pick(win.map(r=>r.board[i]),prev?prev.board[i]:last.board[i]));
-  const turn=pick(win.map(r=>r.turn),prev?prev.turn:last.turn,true);
-  const scores=[0,1].map(p=>pick(win.map(r=>r.scores[p]),prev?prev.scores[p]:last.scores[p],true));
+    if(bn>=K||(abstain&&m.size===1&&bn>=2))return best;if(fb===UNSET)unset=true;return fb};   // "not read" (null) is no vote for turn and scores
+  const board=last.board.map((_,i)=>pick(win.map(r=>r.board[i]),prev?prev.board[i]:UNSET));
+  const T0={};const turn0=pick(win.map(r=>r.turn),T0,true),turn=turn0===T0?(turnSeen=false,prev?prev.turn:null):turn0;
+  const scores=[0,1].map(p=>pick(win.map(r=>r.scores[p]),prev?prev.scores[p]:null,true));
   const hands=[],conf=[],undecided=[0,0];
   for(const p of [0,1]){const fb=(prev?prev.hands[p]:last.hands[p]).slice();
-    const size=pick(win.map(r=>r.hands[p].length),fb.length);
+    const size=pick(win.map(r=>r.hands[p].length),prev?fb.length:UNSET);if(size===UNSET)continue;
     const kth=f=>win.map(f).sort((a,b)=>b-a)[K-1];
     let h=[];const extra=[];
     for(let r=0;r<14;r++){const n=x=>x.filter(v=>v===r).length,c=kth(x=>n(x.hands[p]));for(let i=0;i<c;i++)h.push(r);
       // a card already shown stays until K reads say it is gone
       const P=prev?n(prev.hands[p]):0;if(P>c&&win.filter(x=>n(x.hands[p])<P).length<K)for(let i=c;i<P;i++)extra.push(r)}
-    if(h.length>size)h=fb.filter(v=>v!=null);   // too noisy to say: keep what is shown
+    if(h.length>size){if(!prev){unset=true;continue}h=fb.filter(v=>v!=null)}   // too noisy to say: keep what is shown (or wait)
     else if(h.length+extra.length<=size)h=h.concat(extra).sort((a,b)=>a-b);
     const nulls=size-h.length;undecided[p]=Math.max(0,nulls-kth(x=>x.hands[p].filter(v=>v==null).length));
     while(h.length<size)h.push(null);hands.push(h);
@@ -358,11 +362,12 @@ function vote(win,prev,K=3,mem=null,HOLD=5){if(!win||win.length<(prev?K:2*K-1))r
     const used=win.map(()=>[]);
     conf.push(h.map(v=>{if(v==null)return 'unknown';for(let j=win.length-1;j>=0;j--){const H=win[j].hands[p];
       for(let i=0;i<H.length;i++)if(H[i]===v&&!used[j].includes(i)){used[j].push(i);return win[j].conf?win[j].conf[p][i]:'sure'}}return 'sure'}))}
+  if(unset)return null;
   const held=[0,0];
   if(mem&&prev){mem.n=mem.n||[0,0];for(const p of [0,1]){
     if(!hands[p].includes(null)||prev.hands[p].includes(null)){mem.n[p]=0;continue}
     if(++mem.n[p]<HOLD){hands[p]=prev.hands[p].slice();conf[p]=hands[p].map(()=>'sure');held[p]=1}}}
-  return {board,hands,turn,scores,conf,undecided,held,voted:true}}
+  return {board,hands,turn,turnSeen,scores,conf,undecided,held,voted:true}}
 return {read,frame,vote,statusFeats,gdist,glyph,cardBox,whiteFrac,letterStack,textLines,digitFeat,ddist,readScores,locate,grayDown,edges,RANKS,REF,BOARD_REF};
 })();
 if(typeof module!=='undefined')module.exports=PortauScan;

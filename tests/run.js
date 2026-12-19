@@ -72,4 +72,13 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
    const v0=E.leaf(st,0,L),v1=E.leaf(st,1,L);if(v0<prev-1e-12)mono=false;prev=v0;if(!(v0>=0&&v0<=1))range=false;
    const sw={...st,h:[h[1],h[0]],sc:[20,20+D]};if(Math.abs(E.leaf(sw,1,L)-(1-v0))>1e-9)sym=false}}
  ok(mono&&range&&sym,'learned win chance: 0..1, rises with the lead, same from either side')}
+// inside the look-ahead a side that trades into a playable card must play it (a turn ends without a play only when
+// there is none), and the last card left cannot be drawn twice when the deck size is unknown
+{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),o={tc:1,jb:3,cap:0,obj:'points',tradeDepth:2};
+ const r=E.rootOptions({b:[...'0111100111111'].map(Number),h:[C(0,1,2,5),C(3,4,7,8)],dk:C(0,6),dn:2,sc:[10,12],pd:[0,0],passes:0,tl:[0,1]},4,o);
+ const v=k=>r.find(x=>x.key===k).v;
+ ok(v('p0_0')===4&&v('p5_5')===3,'after trading into a playable card, the House must play it (A at A +4 beats 6 at 6 +3)');
+ const b=[...'0111110111111'].map(Number),h=[C(0,1,2,3),C(4,5,7,8)],dk=E.deckFrom(b,...h,{copies:2,jokers:0},C(0,6,9,10,11,12));
+ const vs=[Infinity,1].map(dn=>E.rootOptions({b,h,dk,dn,sc:[12,12],pd:[0,0],passes:0,tl:[0,1]},2,o)[0].v);
+ ok(vs[0]===2&&vs[1]===2,'the last unseen card is drawn once, deck size known or not ('+vs.join(', ')+')')}
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);

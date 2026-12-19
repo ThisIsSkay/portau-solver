@@ -46,4 +46,12 @@ v=S.vote([{...rd('A 7 K K'),conf:c},{...rd('A 7 K K'),conf:c},{...rd('A 7 K K'),
  v=S.vote([rd('A 7 K 5'),rd('A 7 K 5'),rd('A 7 K 5')],prev,3,mem);ok(txt(v.hands[0])==='A 5 7 K'&&!v.held[0],'once agreed, the new hand shows at once');}
 v=S.vote([rd('A 7 K K'),rd('A 7 Q K'),rd('A 7 K K')],null);ok(v===null,'nothing shown yet: 3 reads are not enough');
 v=S.vote([rd('A 7 K K'),rd('A 7 Q K'),rd('A 7 K K'),rd('A 7 K K'),rd('A 7 K K')],null);ok(txt(v.hands[0])==='A 7 K K','nothing shown yet: decided on 5 reads');
+// nothing shown yet: a slot, turn or score seen only once is not taken from the newest read, and a hand the reads
+// contradict waits for more reads
+{const hd=h=>({board:Array(13).fill(0),hands:[h,[5,6,7,8]],turn:0,scores:[0,0]});
+ const w=[[0,0,10],[0,0,10],[1,null,9],[1,null,9],[2,1,19]].map(([x,turn,sc])=>({...hd([0,1,2,3]),board:[x,...Array(12).fill(0)],turn,scores:[sc,8]}));
+ ok(S.vote(w,null)===null,'nothing shown yet: a slot the reads split on waits for more reads');
+ const w2=w.map(r=>({...r,board:Array(13).fill(0)}));const v2=S.vote(w2,null);
+ ok(v2&&v2.turn===null&&v2.turnSeen===false&&v2.scores[0]===null,'nothing shown yet: turn and score seen once each are left unknown');
+ ok(S.vote([[0,1,2],[0,1,3],[0,2,3],[0,1,2,3],[0,1,2,4]].map(hd),null)===null,'nothing shown yet: a hand the reads contradict waits')}
 res.forEach(x=>console.log(x));const bad=res.filter(x=>x.startsWith('FAIL')).length;console.log(bad?bad+' failed':'all '+res.length+' vote checks passed');process.exit(bad?1:0);
