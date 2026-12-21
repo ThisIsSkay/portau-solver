@@ -88,7 +88,8 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
  ok(mono&&range&&sym,'learned win chance: 0..1, rises with the lead, same from either side')}
 // inside the look-ahead a side that trades into a playable card must play it (a turn ends without a play only when
 // there is none), and the last card left cannot be drawn twice when the deck size is unknown
-{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),o={tc:1,jb:3,cap:0,obj:'points',tradeDepth:2};
+// (Trade All priced out of reach here, so only single trades are in play)
+{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),o={tc:1,jb:3,cap:0,obj:'points',tradeDepth:2,allCost:99};
  const r=E.rootOptions({b:[...'0111100111111'].map(Number),h:[C(0,1,2,5),C(3,4,7,8)],dk:C(0,6),dn:2,sc:[10,12],pd:[0,0],passes:0,tl:[0,1]},4,o);
  const v=k=>r.find(x=>x.key===k).v;
  // (A at A: when you then draw the 7, the House with no play must still pay for a trade that can only draw the dead A)
@@ -113,6 +114,12 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
  for(const dn of [Infinity,3,1]){const h0=C(0,1,2,3),h1=C(4,6,7,10);
   cmp({b,h:[h0,h1],sc:[6,0],pd:[0,0],dk:E.deckFrom(b,h0,h1),dn,passes:0,tl:[Infinity,Infinity]},2,baseOpt,'you, deck '+dn)}
  ok(bad===0,`${n} option values with long runs of forced trades match brute force`+(bad?': '+gaps.slice(0,4).join('; '):''))}
+// inside the look-ahead a side with no play may also use Trade All & End Turn at the start of its turn (official rule):
+// against brute force, and it matters (the House's chances rise when it is free)
+{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),b=[...'1111101101111'].map(Number);
+ const st={b,h:[C(5,0,1,2),C(0,1,2,3)],sc:[0,0],pd:[0,0],dk:E.deckFrom(b,C(5,0,1,2),C(0,1,2,3)),dn:Infinity,passes:0,tl:[Infinity,Infinity]};
+ const O={...baseOpt,jb:3},v=o=>E.rootOptions(st,2,{...O,...o})[0].v,r=F.rootOptions(structuredClone(st),2,O).p5_5;   // Jokers it draws count
+ ok(Math.abs(v({})-r)<1e-9&&v({})<v({allCost:99}),`a House with no play may Trade All at the start of its turn (${v({}).toFixed(3)} vs ${v({allCost:99}).toFixed(3)} without)`)}
 // what the rule changes: a forced trade can only help when a card might fit, and can't be skipped when it would hurt
 {const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),b=[...'1111111111110'].map(Number);
  // one empty slot (K), you hold four dead cards at 1 point and the House holds a K: the House wins the race to the last slot

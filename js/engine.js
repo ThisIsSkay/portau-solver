@@ -124,14 +124,25 @@ function val0(st,p,d,a,b,opt){
 // Inside the look-ahead a side with no play must trade (confirmed in game): one card at a time, each card it held at the
 // start of the turn once (left: how many of them it still holds), until a draw fits, which it must then play (the
 // greedy House plays its highest-scoring one), or it can't trade any more; only then does its turn pass. With no play
-// every card in hand is dead, so which one it trades does not matter. Trade All is only weighed at the root.
-function stuck(st,p,d,a,b,opt,left){const pick=p===0?Math.max:Math.min;
-  if(left===undefined){left=0;for(const x of st.h[p])left+=x}
+// every card in hand is dead, so which one it trades does not matter. At the start of the turn it may instead use
+// Trade All & End Turn (official: allowed with no playable card); whether that is allowed after single trades is not
+// known yet, so inside the look-ahead it is not used then. Its new hand is judged where the look-ahead stops (every new
+// hand searched deeper made the search many times slower for the same results in self-play).
+const ALL_KINDS=7;
+function stuck(st,p,d,a,b,opt){const pick=p===0?Math.max:Math.min;let left=0;for(const x of st.h[p])left+=x;
+  const v=stuckTrades(st,p,d,a,b,opt,left);
+  // only while few kinds of card are left to draw (late in the match, where stuck turns really happen): early on the
+  // new hands are too many to weigh at every stuck position of the look-ahead, and stuck positions there are rare
+  if(!canTradeAll(st,p,opt)||outcomes(st).length>ALL_KINDS)return v;
+  let w;const k=PE.memo&&keyOf(st,p,'A');if(k)w=PE.memo.get(k);
+  if(w===undefined){w=allValueP(st,p,1,opt,true).v;if(k)PE.memo.set(k,w)}
+  return pick(v,w)}
+function stuckTrades(st,p,d,a,b,opt,left){const pick=p===0?Math.max:Math.min;
   const pass=()=>val({...st,passes:st.passes+1},1-p,d-1,a,b,opt);
   if(!(left>0&&canTrade(st,p,opt)))return pass();
   const s1=discard(st,p,st.h[p].findIndex(x=>x>0),opt),tot=deckTot(s1);if(!tot)return pass();
   let ev=0;for(const [t,n] of outcomes(s1)){const s2=take(s1,p,t),ms=movesFor(s2.b,s2.h[p],opt.cap);let v;
-    if(!ms.length)v=stuck(s2,p,d,-Infinity,Infinity,opt,left-1);              // still no play: trade again
+    if(!ms.length)v=stuckTrades(s2,p,d,-Infinity,Infinity,opt,left-1);        // still no play: trade again
     else if(p===1&&opt.greedy)v=val(apply(s2,1,ms[0]),0,d-1,-Infinity,Infinity,opt);
     else{v=p===0?-Infinity:Infinity;for(const m of ms)v=pick(v,val(apply(s2,p,m),1-p,d-1,-Infinity,Infinity,opt))}
     ev+=n/tot*v}
@@ -163,17 +174,19 @@ function bestNext(st,d,level,opt){const ms=movesFor(st.b,st.h[0],opt.cap);
   if(tc.length)return tradeValue(st,tc[0],d,level,opt).v;
   return val({...st,passes:st.passes+1,el:undefined},1,d-1,-Infinity,Infinity,opt)}
 // Trade All & End Turn: every card in hand is replaced (exact odds over the new hand), the turn ends.
-function allValue(st,d,opt){
-  let s=st;const hand=st.h[0];
+function allValue(st,d,opt){return allValueP(st,0,d,opt)}
+function allValueP(st,p,d,opt,noHit){
+  let s=st;const hand=st.h[p];
   if(opt.recycle){const dk=st.dk.map((c,i)=>c+hand[i]);s={...st,dk,dn:Number.isFinite(st.dn)?st.dn+hand.reduce((a,c)=>a+c,0):st.dn}}
   const tot=deckTot(s),n=Math.min(4,tot,s.dn),oc=outcomes(s),cnt=oc.map(x=>x[1]);
   const C=(a,b)=>{if(b<0||b>a)return 0;let r=1;for(let i=0;i<b;i++)r=r*(a-i)/(i+1);return r};
-  const all=C(tot,n);let v=0,hit=0;const pick=Array(oc.length).fill(0);const sc=[st.sc[0]-(opt.allCost||0),st.sc[1]];
+  const all=C(tot,n);let v=0,hit=0;const pick=Array(oc.length).fill(0);const sc=st.sc.slice();sc[p]-=opt.allCost||0;
   const rec=(i,left)=>{if(i===oc.length){if(left)return;let pr=1;for(let j=0;j<oc.length;j++)pr*=C(cnt[j],pick[j]);pr/=all;
       const h=Array(14).fill(0),dk=s.dk.slice();
       oc.forEach(([t],j)=>{let x=pick[j];if(t<13&&s.b[t]===1){for(let r=0;r<13&&x;r++)if(s.b[r]===1){const y=Math.min(x,dk[r]);dk[r]-=y;h[r]+=y;x-=y}}else{h[t]+=x;dk[t]-=x}});
-      if(movesFor(s.b,h,opt.cap).length)hit+=pr;
-      v+=pr*V({...s,h:[h,s.h[1]],dk,sc,dn:s.dn-n,pd:[0,s.pd[1]],passes:0,el:undefined},1,d-1,opt);return}
+      if(!noHit&&movesFor(s.b,h,opt.cap).length)hit+=pr;
+      const hh=p?[s.h[0],h]:[h,s.h[1]],pd=s.pd.slice();pd[p]=0;
+      v+=pr*V({...s,h:hh,dk,sc,dn:s.dn-n,pd,passes:0,el:undefined},1-p,d-1,opt);return}
     for(let x=0;x<=Math.min(left,cnt[i]);x++){pick[i]=x;rec(i+1,left-x)}pick[i]=0};
   rec(0,n);return {v,hit}}
 // All options for player 0 at this point of its turn. level = single trades already made inside the search;

@@ -27,7 +27,24 @@ function value(s,p,d,o){return d>0?memo(key(s,'v',p,d),()=>value0(s,p,d,o)):valu
 function value0(s,p,d,o){if(s.b.every(x=>x))return term(s,o);
   if(d===0)return leaf(s,p,o);
   const ms=legal(s.b,s.h[p],o.cap);
-  return ms.length?best(s,p,d,o,ms):stuck(s,p,d,o,s.h[p].slice())}
+  if(ms.length)return best(s,p,d,o,ms);
+  // with no play: trade (see stuck), or at the start of the turn Trade All & End Turn (its new hand judged by the leaf)
+  // (as the engine, only while at most 7 kinds of card can be drawn: each playable rank, the Joker, any dead card)
+  let kinds=0,deadK=0;for(let t=0;t<14;t++)if(s.dk[t]>0){if(t<13&&s.b[t]===1)deadK=1;else kinds++}
+  const v=stuck(s,p,d,o,s.h[p].slice());return tot(s)>0&&s.sc[p]>=(o.allCost||0)&&kinds+deadK<=7?pick(p)(v,tradeAll(s,p,1,o)):v}
+// Trade All & End Turn for side p: the hand is discarded, up to 4 new cards drawn, the turn ends.
+function tradeAll(s,p,d,o){let n0=structuredClone(s);n0.sc[p]-=o.allCost||0;
+  if(o.recycle){for(let t=0;t<14;t++)n0.dk[t]+=s.h[p][t];if(Number.isFinite(n0.dn))n0.dn+=s.h[p].reduce((a,x)=>a+x,0)}
+  n0.h[p]=Array(14).fill(0);const k=Math.min(4,tot(n0),n0.dn);
+  // when the search stops right after, only the number of Jokers drawn matters to the leaf: hypergeometric odds
+  if(d===1){const T=tot(n0),JK=n0.dk[J],C=(a,b)=>{if(b<0||b>a)return 0;let r=1;for(let i=0;i<b;i++)r=r*(a-i)/(i+1);return r};let v=0;
+    for(let j=0;j<=k;j++){const pr=C(JK,j)*C(T-JK,k-j)/C(T,k);if(!pr)continue;const n=structuredClone(n0);n.h[p][J]=j;n.passes=0;v+=pr*value(n,1-p,0,o)}
+    return v}
+  let layer=[[1,n0]];
+  // draw the new hand card by card; the same hand reached in another order is one state (only speed changes)
+  for(let i=0;i<k;i++){const nx=new Map();for(const [pr,x] of layer)for(const [q,y] of draws(x,p)){const kk=JSON.stringify([y.h[p],y.dk,y.dn]),e=nx.get(kk);
+    if(e)e[0]+=pr*q;else nx.set(kk,[pr*q,y])}layer=[...nx.values()]}
+  return ev(layer,n=>{n.passes=0;return value(n,1-p,d-1,o)})}
 // A side with a play must play (the greedy House takes the most points now).
 function best(s,p,d,o,ms){const after=mv=>ev(play(s,p,mv),n=>value(n,1-p,d-1,o));
   if(p===1&&o.greedy){let b=ms[0];for(const m of ms)if(m[2]>b[2])b=m;return after(b)}
@@ -54,13 +71,7 @@ function options0(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
     if(key==='td'&&out.td!==undefined&&Math.abs(out.td-v)>1e-9)out.tdMismatch=true;   // dead cards must all be alike
     out[key]=v}
   if(!ms.length){if(!forced){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o)}
-    if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0)){let n0=structuredClone(s);n0.sc[0]-=o.allCost||0;
-      if(o.recycle){for(let t=0;t<14;t++)n0.dk[t]+=s.h[0][t];if(Number.isFinite(n0.dn))n0.dn+=s.h[0].reduce((a,x)=>a+x,0)}
-      n0.h[0]=Array(14).fill(0);let layer=[[1,n0]];const k=Math.min(4,tot(n0),n0.dn);
-      // draw the new hand card by card; the same hand reached in another order is one state (only speed changes)
-      for(let i=0;i<k;i++){const nx=new Map();for(const [pr,x] of layer)for(const [q,y] of draws(x,0)){const kk=JSON.stringify([y.h[0],y.dk,y.dn]),e=nx.get(kk);
-        if(e)e[0]+=pr*q;else nx.set(kk,[pr*q,y])}layer=[...nx.values()]}
-      out.all=ev(layer,n=>{n.passes=0;return value(n,1,d-1,o)})}}
+    if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0))out.all=tradeAll(s,0,d,o)}
   return out}
 // Root: a draw the House still owes is resolved first.
 function rootOptions(s,d,o){M=new Map();try{return rootOptions0(s,d,o)}finally{M=null}}
