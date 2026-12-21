@@ -19,36 +19,52 @@ function leaf(s,p,o){const x=s.sc[0]-s.sc[1]+o.jb*(s.h[0][J]-s.h[1][J]);if(o.obj
   const e=s.b.filter(v=>!v).length,z=x+(p===0?1:-1)*CAL.mu[e],sd=CAL.sd[e],lo=Phi((z-0.5)/sd),hi=Phi((z+0.5)/sd);return lo+o.tie*(hi-lo)}
 const pick=p=>p===0?Math.max:Math.min;
 const ev=(list,f)=>list.reduce((a,[pr,n])=>a+pr*f(n),0);
-function value(s,p,d,o){if(s.b.every(x=>x))return term(s,o);
+// Results are remembered for the length of one root call (the same position is reached by many orders of draws);
+// this changes nothing but speed.
+let M=null;const memo=(k,f)=>{if(!M)return f();let v=M.get(k);if(v===undefined){v=f();M.set(k,v)}return v};
+const key=(s,...x)=>JSON.stringify([s.b,s.h,s.sc,s.dk,s.dn,s.tl,s.el,...x]);
+function value(s,p,d,o){return d>0?memo(key(s,'v',p,d),()=>value0(s,p,d,o)):value0(s,p,d,o)}
+function value0(s,p,d,o){if(s.b.every(x=>x))return term(s,o);
   if(d===0)return leaf(s,p,o);
   const ms=legal(s.b,s.h[p],o.cap);
-  const pass=n=>{const c=structuredClone(n);c.passes++;return value(c,1-p,d-1,o)};
-  const after=mv=>ev(play(s,p,mv),n=>value(n,1-p,d-1,o));
-  if(!ms.length){let v=pass(s);const c=s.h[p].findIndex(x=>x>0);
-    if(c>=0&&mayTrade(s,p,o)){const t=ev(draws(discard(s,p,c,o),p),n=>{let best=pass(n);
-        for(const mv of legal(n.b,n.h[p],o.cap))best=pick(p)(best,ev(play(n,p,mv),m=>value(m,1-p,d-1,o)));return best});
-      v=pick(p)(v,t)}
-    return v}
+  return ms.length?best(s,p,d,o,ms):stuck(s,p,d,o,s.h[p].slice())}
+// A side with a play must play (the greedy House takes the most points now).
+function best(s,p,d,o,ms){const after=mv=>ev(play(s,p,mv),n=>value(n,1-p,d-1,o));
   if(p===1&&o.greedy){let b=ms[0];for(const m of ms)if(m[2]>b[2])b=m;return after(b)}
   return pick(p)(...ms.map(after))}
+// A side with no play must trade, one card at a time, each card it held at the start of the turn once (el: those it
+// still holds), until a draw fits, which it must then play, or it can't trade any more; only then does the turn pass.
+function stuck(s,p,d,o,el){return memo(key(s,'s',p,d,el),()=>stuck0(s,p,d,o,el))}
+function stuck0(s,p,d,o,el){const c=el.findIndex((x,i)=>x>0&&s.h[p][i]>0);
+  if(c<0||!mayTrade(s,p,o)){const n=structuredClone(s);n.passes++;return value(n,1-p,d-1,o)}
+  const el2=el.slice();el2[c]--;
+  return ev(draws(discard(s,p,c,o),p),n=>{const ms=legal(n.b,n.h[p],o.cap);return ms.length?best(n,p,d,o,ms):stuck(n,p,d,o,el2)})}
 // All options of player 0 this turn, keyed like the engine's: p<card>_<slot>, t<rank>, td (any dead card), end, all.
-function options(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
+// level = trades already made this turn. A trade by choice is weighed only as the first step (if o.tradeDepth > 0):
+// after a trade a playable card must be played. With no play, trading is forced while possible, and the turn can be
+// ended only when it is not.
+function options(s,d,level,o){return level?memo(key(s,'o',d,level),()=>options0(s,d,level,o)):options0(s,d,level,o)}
+function options0(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
   for(const mv of ms)out['p'+mv[0]+'_'+mv[1]]=ev(play(s,0,mv),n=>value(n,1,d-1,o));
-  const el=s.el||s.h[0];
-  if(level<o.tradeDepth&&(level===0||!ms.length)&&mayTrade(s,0,o))for(let c=0;c<14;c++)if(el[c]>0&&s.h[0][c]>0){
-    const v=ev(draws(discard(s,0,c,o),0),n=>Math.max(...Object.values(options(n,d,level+1,o))));
+  const el=s.el||s.h[0],base=s.el?s:{...s,el:s.h[0].slice()};   // cards drawn this turn can't be traded
+  const can=mayTrade(s,0,o)&&el.some((x,c)=>x>0&&s.h[0][c]>0),forced=!ms.length&&can;
+  if(can&&(forced||(level===0&&o.tradeDepth>0)))for(let c=0;c<14;c++)if(el[c]>0&&s.h[0][c]>0){
+    const v=ev(draws(discard(base,0,c,o),0),n=>Math.max(...Object.entries(options(n,d,level+1,o)).filter(([k])=>k!=='tdMismatch').map(([,x])=>x)));
     const key=c===J||s.b[c]!==1?'t'+c:'td';
     if(key==='td'&&out.td!==undefined&&Math.abs(out.td-v)>1e-9)out.tdMismatch=true;   // dead cards must all be alike
     out[key]=v}
-  if(!ms.length){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o);
+  if(!ms.length){if(!forced){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o)}
     if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0)){let n0=structuredClone(s);n0.sc[0]-=o.allCost||0;
       if(o.recycle){for(let t=0;t<14;t++)n0.dk[t]+=s.h[0][t];if(Number.isFinite(n0.dn))n0.dn+=s.h[0].reduce((a,x)=>a+x,0)}
       n0.h[0]=Array(14).fill(0);let layer=[[1,n0]];const k=Math.min(4,tot(n0),n0.dn);
-      for(let i=0;i<k;i++){const nx=[];for(const [pr,x] of layer)for(const [q,y] of draws(x,0))nx.push([pr*q,y]);layer=nx}
+      // draw the new hand card by card; the same hand reached in another order is one state (only speed changes)
+      for(let i=0;i<k;i++){const nx=new Map();for(const [pr,x] of layer)for(const [q,y] of draws(x,0)){const kk=JSON.stringify([y.h[0],y.dk,y.dn]),e=nx.get(kk);
+        if(e)e[0]+=pr*q;else nx.set(kk,[pr*q,y])}layer=[...nx.values()]}
       out.all=ev(layer,n=>{n.passes=0;return value(n,1,d-1,o)})}}
   return out}
 // Root: a draw the House still owes is resolved first.
-function rootOptions(s,d,o){if(s.pd[1]){const base=structuredClone(s);base.pd=[0,0];const acc={};
+function rootOptions(s,d,o){M=new Map();try{return rootOptions0(s,d,o)}finally{M=null}}
+function rootOptions0(s,d,o){if(s.pd[1]){const base=structuredClone(s);base.pd=[0,0];const acc={};
     for(const [pr,n] of draws(base,1)){const r=options(n,d,0,o);for(const k in r)acc[k]=(acc[k]||0)+pr*r[k]}return acc}
   return options(s,d,0,o)}
 module.exports={value,legal,play,draws,options,rootOptions};

@@ -46,6 +46,12 @@ const cases={
     PortauApp.apply({board:[...'0111110111111'].map(Number),hands:[[4,5,7,8],[0,1,2,3]],scores:[12,12],turn:1})});return x(()=>/likely move: play A at A/.test(verdict()))},
  'the play that fills the last slot shows no reply':async x=>{await x(()=>{set('tl0',0);set('tl1',0);
     PortauApp.apply({board:[0,...Array(12).fill(1)],hands:[[0,1,2,3],[13,4,5,6]],scores:[10,10],turn:1})});return x(()=>/game over/.test(row('Joker at A').innerText))},
+ 'no play with a trade possible: the advice is the trade you must make, never "Turn passes"':async x=>{await x(()=>{set('ac','2');
+    PortauApp.apply({board:[...Array(12).fill(1),0],hands:[[0,1,2,3],[4,5,6,7]],scores:[1,3],turn:0})});
+    return x(()=>/No play, so you must trade: trade a dead card/.test(verdict())&&/if not, trade again while you can/.test(verdict())&&!opts().includes('Turn passes')&&opts().length===1)},
+ 'no play and no trade possible (0 points): the turn passes':async x=>{await x(()=>{set('ac','1');
+    PortauApp.apply({board:[...Array(12).fill(1),0],hands:[[0,1,2,3],[4,5,6,7]],scores:[0,3],turn:0})});
+    return x(()=>/No play and no trade possible: your turn passes/.test(verdict())&&opts().join()==='Turn passes'&&/no single trades at 0 points/.test(document.getElementById('out').innerText))},
  'Undo after a turn change undoes the turn change':async x=>{await x(()=>R());await x(()=>T());await x(()=>document.getElementById('tHouse').click());
     await x(()=>document.getElementById('undo').click());return x(()=>state().turn===0&&state().sc[0]===11)},
 };

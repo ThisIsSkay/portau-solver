@@ -8,7 +8,9 @@
 //   opt.obj 'points' -> score lead plus opt.jb per Joker held.
 // Rules (opt): tc single-trade cost; a single trade needs score >= max(1,tc) (confirmed: none at 0 points, no negative
 // scores); cards drawn this turn can't be traded (confirmed) but can be played (confirmed); trading is allowed with a
-// playable hand (confirmed). Unverified, configurable: allCost (Trade All & End Turn), recycle (discards go back into
+// playable hand (confirmed); with a play you must play, and with no play you must trade, one card at a time (each card
+// held at the start of the turn once), until a draw fits (which you must then play) or no trade is possible: only then
+// does the turn pass (confirmed). Unverified, configurable: allCost (Trade All & End Turn), recycle (discards go back into
 // the deck), match trade limit (tl), cap (points for a card onto a Joker), deck make-up (deckFrom).
 const J=13;
 const PE={nodes:0,deadline:Infinity};
@@ -108,7 +110,9 @@ function val0(st,p,d,a,b,opt){
   for(const q of [p,1-p]){if(!st.pd[q])continue;
     const tot=deckTot(st);
     if(!tot){const pd=st.pd.slice();pd[q]=0;st={...st,pd};continue}
-    if(q!==p&&d<2&&Math.min(tot,st.dn)>=3)continue;   // (dn is Infinity when the deck size is unknown: count the cards left)
+    // (dn is Infinity when the deck size is unknown: count the cards left). Only when the mover will play: a side with
+    // no play trades from the deck, which no longer holds the card the other side drew first
+    if(q!==p&&d<2&&Math.min(tot,st.dn)>=3&&movesFor(st.b,st.h[p],opt.cap).length)continue;
     let ev=0;for(const [t,c] of outcomes(st))ev+=c/tot*val(drawOne(st,q,t),p,d,-Infinity,Infinity,opt);
     return ev}
   const ms=movesFor(st.b,st.h[p],opt.cap);
@@ -116,20 +120,21 @@ function val0(st,p,d,a,b,opt){
   if(p===1&&opt.greedy)return val(apply(st,1,ms[0]),0,d-1,a,b,opt);      // greedy House: most points now
   if(p===0){let v=-Infinity;for(const m of ms){v=Math.max(v,val(apply(st,0,m),1,d-1,a,b,opt));if(v>a)a=v;if(a>=b)break}return v}
   let v=Infinity;for(const m of ms){v=Math.min(v,val(apply(st,1,m),0,d-1,a,b,opt));if(v<b)b=v;if(a>=b)break}return v}
-// Inside the look-ahead, a side with no play either ends its turn or (if it may) trades one dead card and then plays
-// the new card if it can: as at the root, a turn can only be ended with no play, so a playable draw must be played
-// (the greedy House plays its highest-scoring one). Further trades and Trade All are only weighed at the root.
-function stuck(st,p,d,a,b,opt){const pick=p===0?Math.max:Math.min;
-  let v=val({...st,passes:st.passes+1},1-p,d-1,a,b,opt);
-  const c=st.h[p].findIndex(x=>x>0);
-  if(c<0||!canTrade(st,p,opt))return v;
-  const s1=discard(st,p,c,opt),tot=deckTot(s1);if(!tot)return v;
-  let ev=0;for(const [t,n] of outcomes(s1)){const s2=take(s1,p,t),ms=movesFor(s2.b,s2.h[p],opt.cap);let best;
-    if(!ms.length)best=val({...s2,passes:s2.passes+1},1-p,d-1,-Infinity,Infinity,opt);
-    else if(p===1&&opt.greedy)best=val(apply(s2,1,ms[0]),0,d-1,-Infinity,Infinity,opt);
-    else{best=p===0?-Infinity:Infinity;for(const m of ms)best=pick(best,val(apply(s2,p,m),1-p,d-1,-Infinity,Infinity,opt))}
-    ev+=n/tot*best}
-  return pick(v,ev)}
+// Inside the look-ahead a side with no play must trade (confirmed in game): one card at a time, each card it held at the
+// start of the turn once (left: how many of them it still holds), until a draw fits, which it must then play (the
+// greedy House plays its highest-scoring one), or it can't trade any more; only then does its turn pass. With no play
+// every card in hand is dead, so which one it trades does not matter. Trade All is only weighed at the root.
+function stuck(st,p,d,a,b,opt,left){const pick=p===0?Math.max:Math.min;
+  if(left===undefined){left=0;for(const x of st.h[p])left+=x}
+  const pass=()=>val({...st,passes:st.passes+1},1-p,d-1,a,b,opt);
+  if(!(left>0&&canTrade(st,p,opt)))return pass();
+  const s1=discard(st,p,st.h[p].findIndex(x=>x>0),opt),tot=deckTot(s1);if(!tot)return pass();
+  let ev=0;for(const [t,n] of outcomes(s1)){const s2=take(s1,p,t),ms=movesFor(s2.b,s2.h[p],opt.cap);let v;
+    if(!ms.length)v=stuck(s2,p,d,-Infinity,Infinity,opt,left-1);              // still no play: trade again
+    else if(p===1&&opt.greedy)v=val(apply(s2,1,ms[0]),0,d-1,-Infinity,Infinity,opt);
+    else{v=p===0?-Infinity:Infinity;for(const m of ms)v=pick(v,val(apply(s2,p,m),1-p,d-1,-Infinity,Infinity,opt))}
+    ev+=n/tot*v}
+  return ev}
 function V(st,p,d,opt){return val(st,p,d,-Infinity,Infinity,opt)}
 // Cards that can still be drawn. comp = {copies per rank, jokers}; disc = counts of discarded cards that left the game.
 function deckFrom(b,h0,h1,comp,disc){const C=comp||{copies:4,jokers:4},dk=[];
@@ -140,20 +145,22 @@ function deckFrom(b,h0,h1,comp,disc){const C=comp||{copies:4,jokers:4},dk=[];
 function tradeChoices(st){const el=st.el||st.h[0],o=[];let dead=-1;
   for(let c=0;c<14;c++){if(!(el[c]>0&&st.h[0][c]>0))continue;if(live(st.b,c))o.push(c);else if(dead<0)dead=c}
   if(dead>=0)o.unshift(dead);return o}
-// Value of one single trade of card c: average over the draw of the best thing to do next, this same turn.
-function tradeValue(st,c,d,level,opt){const s1=discard(st,0,c,opt),tot=deckTot(s1);let v=0,hit=0;
+// Value of one single trade of card c: average over the draw of the best thing to do next, this same turn. The card
+// drawn can't be traded this turn: el (the cards that may still be traded) starts as the whole hand if not given.
+function tradeValue(st,c,d,level,opt){const s1=discard(st.el?st:{...st,el:st.h[0].slice()},0,c,opt),tot=deckTot(s1);let v=0,hit=0;
   for(const [t,n] of outcomes(s1)){const s2=take(s1,0,t);
     if(live(s2.b,t))hit+=n/tot;
     v+=n/tot*bestNext(s2,d,level+1,opt)}
   return {v,hit}}
-// Best value of player 0's next step after a trade inside the search (only the maximum is needed, so later
-// options are searched with the best value so far as a bound). Inside the search another trade is weighed only
-// when the hand has no play, and Trade All is not weighed; the page re-solves after every real trade anyway.
-function bestNext(st,d,level,opt){let a=-Infinity;const ms=movesFor(st.b,st.h[0],opt.cap);
-  for(const m of ms)a=Math.max(a,val(apply(st,0,m),1,d-1,a,Infinity,opt));
-  if(!ms.length)a=Math.max(a,val({...st,passes:st.passes+1,el:undefined},1,d-1,a,Infinity,opt));
-  if(!ms.length&&level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st))a=Math.max(a,tradeValue(st,c,d,level,opt).v);
-  return a}
+// Best value of player 0's next step after a trade this turn. With a play it must play (only the maximum is needed, so
+// later plays are searched with the best value so far as a bound); trading again by choice and Trade All are not
+// weighed here: the page re-solves after every real trade. With no play it must trade again while it may (each card
+// held at the start of the turn once); every card is dead then, so there is one choice. Only then does the turn pass.
+function bestNext(st,d,level,opt){const ms=movesFor(st.b,st.h[0],opt.cap);
+  if(ms.length){let a=-Infinity;for(const m of ms)a=Math.max(a,val(apply(st,0,m),1,d-1,a,Infinity,opt));return a}
+  const tc=canTrade(st,0,opt)?tradeChoices(st):[];
+  if(tc.length)return tradeValue(st,tc[0],d,level,opt).v;
+  return val({...st,passes:st.passes+1,el:undefined},1,d-1,-Infinity,Infinity,opt)}
 // Trade All & End Turn: every card in hand is replaced (exact odds over the new hand), the turn ends.
 function allValue(st,d,opt){
   let s=st;const hand=st.h[0];
@@ -169,16 +176,22 @@ function allValue(st,d,opt){
     for(let x=0;x<=Math.min(left,cnt[i]);x++){pick[i]=x;rec(i+1,left-x)}pick[i]=0};
   rec(0,n);return {v,hit}}
 // All options for player 0 at this point of its turn. level = single trades already made inside the search;
-// opt.tradeDepth caps them (the user's real trades are not counted: the page re-solves after each one).
+// opt.tradeDepth caps trades made by choice (the user's real trades are not counted: the page re-solves after each one).
+// With no play, trading is not a choice: it must trade while it may, and ending the turn is an option only when it
+// can't (no points, no trades left, nothing it held at the start of the turn left to trade, or no card to draw).
 // only: optional Set of option keys to evaluate (the page deepens only options still close to the best).
-function optionKeys(st,opt){const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s);
-  if(opt.tradeDepth>0&&canTrade(st,0,opt))for(const c of tradeChoices(st))k.push('t'+(live(st.b,c)?c:'d'));
-  if(!ms.length){k.push('end');if(canTradeAll(st,0,opt))k.push('all')}return k}
+function optionKeys(st,opt){
+  // as rootOptions0, after the House's owed draw: which options there are does not depend on the card it draws
+  if(st.pd[1]&&deckTot(st))return optionKeys(drawOne(st,1,outcomes(st)[0][0]),opt);
+  const ms=movesFor(st.b,st.h[0],opt.cap),k=ms.map(m=>'p'+m.c+'_'+m.s),tc=canTrade(st,0,opt)?tradeChoices(st):[],forced=!ms.length&&tc.length>0;
+  if(opt.tradeDepth>0||forced)for(const c of tc)k.push('t'+(live(st.b,c)?c:'d'));
+  if(!ms.length){if(!forced)k.push('end');if(canTradeAll(st,0,opt))k.push('all')}return k}
 function turnOptions(st,d,level,opt,only){const out=[],ms=movesFor(st.b,st.h[0],opt.cap),want=k=>!only||only.has(k);
   for(const m of ms){const key='p'+m.c+'_'+m.s;if(want(key))out.push({type:'play',key,m,v:V(apply(st,0,m),1,d-1,opt)})}
-  if(level<opt.tradeDepth&&canTrade(st,0,opt))for(const c of tradeChoices(st)){const key='t'+(live(st.b,c)?c:'d');
+  const tc=canTrade(st,0,opt)?tradeChoices(st):[],forced=!ms.length&&tc.length>0;
+  if(level<opt.tradeDepth||forced)for(const c of tc){const key='t'+(live(st.b,c)?c:'d');
     if(want(key))out.push({type:'trade',key,c,dead:!live(st.b,c),...tradeValue(st,c,d,level,opt)})}
-  if(!ms.length){if(want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt)});
+  if(!ms.length){if(!forced&&want('end'))out.push({type:'end',key:'end',v:V({...st,passes:st.passes+1,el:undefined},1,d-1,opt)});
     if(want('all')&&canTradeAll(st,0,opt))out.push({type:'all',key:'all',...allValue(st,d,opt)})}
   return out}
 // Root entry. A draw the other side still owes happened before this turn: average over it first.

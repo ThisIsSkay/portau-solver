@@ -93,7 +93,7 @@ function optText(x,me){
   if(x.type==='play')return mvText(x.m);
   if(x.type==='trade'){const fresh=S.fr[S.turn].includes(x.c);
     return `Trade ${x.dead?'a dead card'+(x.c<13?' ('+R[x.c]+')':''):'your '+R[x.c]}${fresh?' (not the one just drawn)':''}`}
-  if(x.type==='end')return 'End turn';return 'Trade All & End Turn'}
+  if(x.type==='end')return 'Turn passes';return 'Trade All & End Turn'}
 // The look-ahead runs in a worker (js/solver-worker.js) where the browser allows one, so the page, and live screen
 // reading with it, never waits on it. A newer position stops the old search at once. Pages opened as a file cannot
 // start workers: there, and if the worker fails, the search runs on the page in small steps as before.
@@ -157,12 +157,15 @@ function analyse(){
   if(!res.some(x=>x.type==='trade')){
     if(st.sc[0]<Math.max(1,tcN))tradesNote.push(`no single trades at ${st.sc[0]} point${st.sc[0]===1?'':'s'}`);
     else if(st.tl[0]<=0)tradesNote.push('no trades left this match');
-    else if(!sum(el))tradesNote.push('every card in hand was drawn this turn, so none can be traded');}
+    else if(!sum(el))tradesNote.push('every card in hand was drawn this turn, so none can be traded');
+    else if(!(S.rc?st.dn>0:deckLeft))tradesNote.push('the deck is empty');}
+  // with no play a side must keep trading (confirmed in game) until a card fits or it can't trade any more
+  const noPlay=!res.some(x=>x.type==='play');
   const nowTxt=x=>x.type==='play'?(x.m.cap?`${S.cap?'+'+S.cap:'0'}, takes Joker`:'+'+x.m.pts):x.type==='trade'?'−'+tcN:x.type==='all'?(acN?'−'+acN:'0'):'0';
   const shown=os<4&&deckLeft?' (with the cards shown)':'';   // its hand is not complete: a missing card may do better
   const what=x=>x.type==='play'?(x.last?'fills the last slot: game over':x.hn?`then ${me?'House':'you'} +${x.hn.pts} at ${R[x.hn.s]}${shown}`:`${me?'House':'you'} can't score next${shown}`):
-    x.type==='trade'?`${pc(x.hit)} the new card is playable; same turn continues`:
-    x.type==='all'?`new hand, turn ends; ${pc(x.hit)} it has a play`:'turn passes, no cost';
+    x.type==='trade'?`${pc(x.hit)} the new card is playable; ${noPlay?(me?'if not, trade again while you can':'if not, it trades again while it can'):'same turn continues'}`:
+    x.type==='all'?`new hand, turn ends; ${pc(x.hit)} it has a play`:'no play and no trade possible';
   const mine=!me&&S.ob==='win0';   // House's turn, a tie counts as a loss for you: show your chance, not the House's
   const valTxt=x=>win?pc(mine?1-x.v:x.v):sg(x.edge),valCls=x=>win?'':cls(x.edge);
   $('mvTitle').textContent=(me?'Your':"The House's")+' options, best first';
@@ -170,11 +173,14 @@ function analyse(){
     res.map((x,i)=>`<tr class="${i?'':'top1'}${x.depth<used?' shallow':''}"${x.depth<used?` title="Only looked ${x.depth} plays ahead: well behind the best after that"`:''}><td>${optText(x,me)}</td><td class="n">${nowTxt(x)}</td><td>${what(x)}</td><td class="n ${valCls(x)}">${valTxt(x)}</td><td><button data-opt="${i}">${me?'Did this':'House did this'}</button></td></tr>`).join('')+
     `</tbody></table></div><p class="note">Look-ahead: ${used} plays${used<S.dp?' (cut short to stay quick; it deepens as the board fills)':''}.${tradesNote.length?' Trades: '+tradesNote.join('; ')+'.':''}${me?'':greedySort?' Plays sorted by points now, since you assume a greedy House.':' Assumes you answer well.'}</p>`;
   const after=r.type==='trade'?' Then add the card you draw (or scan); the page re-solves with it.':'';
-  const head=r.type==='play'?`${who} should play <b>${mvText(r.m)}</b>`:r.type==='trade'?`${who} should <b>${optText(r,me).replace(/^Trade/,'trade')}</b> (−${tcN})`:
+  const head=r.type==='play'?`${who} should play <b>${mvText(r.m)}</b>`:
+    r.type==='trade'?(noPlay?`No play, so ${me?'you':'the House'} must trade: <b>${optText(r,me).replace(/^Trade/,'trade')}</b> (−${tcN})`:`${who} should <b>${optText(r,me).replace(/^Trade/,'trade')}</b> (−${tcN})`):
+    r.type==='end'?`No play and no trade possible: <b>${me?'your':"the House's"} turn passes</b>`:
     `${me?'No play. Best option':'House has no play. Its best option'}: <b>${optText(r,me)}</b>`;
-  const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.last?', the last slot: game over':r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}${shown}`:''}.`:what(r)+'.';
+  const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.last?', the last slot: game over':r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}${shown}`:''}.`:
+    r.type==='end'?(tradesNote.length?tradesNote.join('; ').replace(/^./,c=>c.toUpperCase())+'.':''):what(r)+'.';
   if(!me){// the House's turn: nothing for you to do; its likely move is shown as information, not as advice
-    const likely=r.type==='play'?`play ${mvText(r.m)}`:optText(r,false).replace(/^Trade/,'trade').replace(/^End/,'end');
+    const likely=r.type==='play'?`play ${mvText(r.m)}`:r.type==='end'?'none (no play and no trade possible, so its turn passes)':optText(r,false).replace(/^Trade/,'trade');
     $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).${unreadNote}</div>`}
   else $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}${unreadNote}</div>`;
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});

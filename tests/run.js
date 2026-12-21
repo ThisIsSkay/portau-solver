@@ -26,6 +26,9 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
   const o={...baseOpt,obj:it%3===0?'win':'points',jb:it%4===1?3:0,tie:it%2?0.5:0,cap:(it>>1)%2,tc:it%5===4?2:1,
            recycle:it%7===3,allCost:it%6===5?1:0,greedy:it%9===0,tradeDepth:1+it%2};
   const st=randState(9,o),d=o.tradeDepth===2?1:2;
+  // a side with no play trades until a card fits: at depth 2 at most 2 trades a side keep the brute force quick
+  // (longer runs of trades are checked at depth 1 here and on their own below)
+  if(d===2)st.tl=st.tl.map(x=>Math.min(x,2));
   const got=E.rootOptions(st,d,o),ref=F.rootOptions(structuredClone(st),d,o);
   if(ref.tdMismatch)tdBad++;
   const gk=new Set(got.map(x=>x.key)),rk=new Set(Object.keys(ref).filter(k=>k!=='tdMismatch'));
@@ -46,6 +49,17 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
   ok(!t.some(x=>x.c===3)&&pl.some(x=>x.m.c===3),'a card drawn this turn can be played but not traded');}
  ok(tr(mk({tl:[0,Infinity]}),{}).length===0,'no trades once the match limit is used up');
  {const all=E.rootOptions(mk({}),1,baseOpt);ok(!all.some(x=>x.type==='end'||x.type==='all'),'end turn and Trade All only when there is no play');}
+ // with no play you must trade while you can (confirmed in game): the turn can be ended only when no trade is possible
+ {const sb=[1,1,1,1,1,0,0,0,0,0,0,0,1],sh=Z();sh[1]=1;sh[2]=1;sh[3]=1;sh[4]=1;
+  const st=x=>({b:sb,h:[sh,h1],sc:[3,3],pd:[0,0],dk:E.deckFrom(sb,sh,h1),dn:Infinity,passes:0,tl:[Infinity,Infinity],...x});
+  const ty=(x,o)=>E.rootOptions(st(x),1,{...baseOpt,...o}).map(r=>r.type).sort().join(','),
+        keys=(x,o)=>E.optionKeys(st(x),{...baseOpt,...o}).sort().join(',');
+  ok(ty({},{})==='all,trade'&&ty({},{tradeDepth:0})==='all,trade','with no play and a trade possible, "end turn" is not offered (trading is, whatever the trade look-ahead)');
+  const el0=Z();el0[1]=1;
+  const cases=[['0 points',{sc:[0,3]}],['every card drawn this turn',{el:Z()}],['no trades left',{tl:[0,Infinity]}],['deck empty',{dn:0}]];
+  ok(cases.every(([,x])=>ty(x,{}).split(',').includes('end'))&&ty({el:el0},{})==='all,trade','"end turn" is offered once no trade is possible: '+cases.map(c=>c[0]).join(', '));
+  ok([{},{sc:[0,3]},{el:Z()},{dn:0},{pd:[0,1]},{pd:[0,1],dn:1}].every(x=>keys(x,{})===E.rootOptions(st(x),1,baseOpt).map(r=>r.key).sort().join(',')),
+     'the option list the page asks for first matches the options valued, also before the House\'s owed draw');}
  {let neg=0;const chk=(st,p)=>{if(st.sc[p]<0)neg++};
   for(let i=0;i<300;i++){const o={...baseOpt,tc:1+ri(2)},st=randState(6,o);for(const p of [0,1])if(E.canTrade(st,p,o))chk(E.discard(st,p,st.h[p].findIndex(x=>x>0),o),p)}
   ok(neg===0,'no trade ever leaves a negative score (300 random positions)');}
@@ -77,8 +91,33 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
 {const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),o={tc:1,jb:3,cap:0,obj:'points',tradeDepth:2};
  const r=E.rootOptions({b:[...'0111100111111'].map(Number),h:[C(0,1,2,5),C(3,4,7,8)],dk:C(0,6),dn:2,sc:[10,12],pd:[0,0],passes:0,tl:[0,1]},4,o);
  const v=k=>r.find(x=>x.key===k).v;
- ok(v('p0_0')===4&&v('p5_5')===3,'after trading into a playable card, the House must play it (A at A +4 beats 6 at 6 +3)');
+ // (A at A: when you then draw the 7, the House with no play must still pay for a trade that can only draw the dead A)
+ ok(v('p0_0')===4.5&&v('p5_5')===3,'after trading into a playable card, the House must play it (A at A +4.5 beats 6 at 6 +3)');
  const b=[...'0111110111111'].map(Number),h=[C(0,1,2,3),C(4,5,7,8)],dk=E.deckFrom(b,...h,{copies:2,jokers:0},C(0,6,9,10,11,12));
  const vs=[Infinity,1].map(dn=>E.rootOptions({b,h,dk,dn,sc:[12,12],pd:[0,0],passes:0,tl:[0,1]},2,o)[0].v);
  ok(vs[0]===2&&vs[1]===2,'the last unseen card is drawn once, deck size known or not ('+vs.join(', ')+')')}
+// with no play a side keeps trading inside the look-ahead too: long runs of trades against brute force
+{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length);let bad=0,n=0;const gaps=[];
+ const cmp=(st,d,o,name)=>{const got=E.rootOptions(st,d,o),ref=F.rootOptions(structuredClone(st),d,o);
+   for(const g of got){n++;const e=Math.abs(g.v-ref[g.key]);if(!(e<1e-9)){bad++;gaps.push(name+' '+g.key+' '+g.v+' vs '+ref[g.key])}}
+   if(got.length!==Object.keys(ref).length){bad++;gaps.push(name+' option sets differ')}};
+ const b=[...'1111101101111'].map(Number);   // empty: 6 (index 5), 9 (index 8)
+ for(const greedy of [false,true]){const o={...baseOpt,greedy};
+  // you hold one play and can't trade (0 points); the House then has no play and 9 points: it trades up to 4 times
+  cmp({b,h:[C(5,0,1,2),C(0,1,2,3)],sc:[0,9],pd:[0,0],dk:E.deckFrom(b,C(5,0,1,2),C(0,1,2,3)),dn:Infinity,passes:0,tl:[Infinity,Infinity]},2,o,'House'+(greedy?' greedy':''));
+  // the same three turns deep: your next turn may be stuck too (you score with the play, so you can trade then)
+  // (at most 2 trades for you and 1 for the House keep the brute force quick)
+  cmp({b,h:[C(5,0,1,2),C(0,1,2,3)],sc:[0,3],pd:[0,0],dk:E.deckFrom(b,C(5,0,1,2),C(0,1,2,3)),dn:Infinity,passes:0,tl:[2,1]},3,o,'3 turns'+(greedy?' greedy':''))}
+ // you have no play: you trade until a card fits, up to 4 times; deck size known and the last cards drawn (the House
+ // has 0 points, so it can't trade, which keeps the brute force quick)
+ for(const dn of [Infinity,3,1]){const h0=C(0,1,2,3),h1=C(4,6,7,10);
+  cmp({b,h:[h0,h1],sc:[6,0],pd:[0,0],dk:E.deckFrom(b,h0,h1),dn,passes:0,tl:[Infinity,Infinity]},2,baseOpt,'you, deck '+dn)}
+ ok(bad===0,`${n} option values with long runs of forced trades match brute force`+(bad?': '+gaps.slice(0,4).join('; '):''))}
+// what the rule changes: a forced trade can only help when a card might fit, and can't be skipped when it would hurt
+{const C=(...a)=>Array.from({length:14},(_,i)=>a.filter(x=>x===i).length),b=[...'1111111111110'].map(Number);
+ // one empty slot (K), you hold four dead cards at 1 point and the House holds a K: the House wins the race to the last slot
+ // unless your trade draws one of the K / Jokers left; you can't decline the trade, so its value is the only option
+ const h0=C(0,1,2,3),h1=C(12,4,5,6),st={b,h:[h0,h1],sc:[1,3],pd:[0,0],dk:E.deckFrom(b,h0,h1),dn:Infinity,passes:0,tl:[Infinity,Infinity]};
+ const r=E.rootOptions(st,3,{...baseOpt,obj:'win',tie:0.5});
+ ok(r.length===2&&r.some(x=>x.key==='td')&&r.some(x=>x.key==='all')&&!r.some(x=>x.key==='end'),'stuck with 1 point: the trade (or Trade All) is all you can do')}
 console.log(failed?`\n${failed} check(s) failed`:'\nall checks passed');process.exit(failed?1:0);
