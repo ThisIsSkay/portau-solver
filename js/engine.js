@@ -10,8 +10,9 @@
 // scores); cards drawn this turn can't be traded (confirmed) but can be played (confirmed); trading is allowed with a
 // playable hand (confirmed); with a play you must play, and with no play you must trade, one card at a time (each card
 // held at the start of the turn once), until a draw fits (which you must then play) or no trade is possible: only then
-// does the turn pass (confirmed). Unverified, configurable: allCost (Trade All & End Turn), recycle (discards go back into
-// the deck), match trade limit (tl), cap (points for a card onto a Joker), deck make-up (deckFrom).
+// does the turn pass (confirmed). Configurable (the defaults follow the published rules; other values are other versions
+// of the game): allCost (Trade All & End Turn), recycle (discards go back into the deck), match trade limit (tl), cap
+// (points for a card onto a Joker), deck make-up (deckFrom).
 const J=13;
 const PE={nodes:0,deadline:Infinity};
 // Leaf calibration for the 'win' objective: final lead minus the leaf's lead estimate, from the side to move,

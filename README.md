@@ -15,13 +15,19 @@ Everything runs in your browser. Nothing is uploaded.
 - A card drawn this turn can't be traded ("Cards drawn this turn may not be discarded") but can be played straight away.
 - A hand can hold 3 or more Jokers.
 - If you can play a card you must: you can't end your turn while holding one. The match ends only when all 13 slots are filled; a Joker on the board counts as a card there.
-- With no play you must keep trading, one card at a time (each card held at the start of the turn once), until a card fits, which you then play, or you can't trade any more (0 points, every card held at the start of the turn already traded, no cards left to draw, or a match trade limit, if you set one, used up). Only then does your turn pass. The solver offers "Turn passes" only then.
+- With no play you must keep trading, one card at a time (each card held at the start of the turn once), until a card fits, which you then play, or you can't trade any more (0 points, every card held at the start of the turn already traded, no cards left to draw, or a match trade limit, if you set one, used up), unless you use Trade All & End Turn. Only then does your turn pass. The solver offers "Turn passes" only then.
 
-**Not confirmed yet** (settings under *Rules*; defaults marked "assumed"):
-- Single trades: limited to 4 per turn only (default), or also per match (enter trades left).
-- Trade All & End Turn: cost (default 0), whether it is allowed at 0 points, whether it is allowed after single trades (assumed yes, when you have no play).
-- Card onto a Joker: takes the Joker into your hand, draws nothing, scores 0 (1 is a setting); any board Joker can be taken.
-- Deck: 4 of each rank and 4 Jokers (both settings). Discarded cards leave the game (default) or go back into the deck.
+**From the published rules** ([Update 45 notes](https://www.warframe.com/en/patch-notes/pc/45-0-0), the [rules page on warframe.com](https://www.warframe.com/en/portau-rules), the [Warframe Wiki](https://wiki.warframe.com/w/Portau)); the defaults follow them, and the settings under *Rules* cover the other versions of the game:
+- Deck: 56 cards, 4 of each rank and 4 Jokers (wiki). The match starts with one card on the board; both hands are face up.
+- Single trades: up to 4 per turn (Update 45 notes), no limit per match (wiki). The rules page on warframe.com says 4 per match instead; if your game limits them, enter trades left. Traded cards leave the game (wiki).
+- A card of a board Joker's rank swaps that Joker into your hand: 0 points (rules page, wiki), it takes your turn and draws nothing. Either player can, any number of times (Update 45 notes). The website game scores it 1 (a setting).
+- Trade All & End Turn: only with no playable card, and a Joker in hand counts as playable (Update 45 notes); costs nothing and can be used any number of times (wiki). You get 4 new cards and your turn ends.
+- A tie returns both bets (Update 45 notes), so by default a tie counts half a win: that makes the most chips on average.
+
+**Not confirmed yet**:
+- Whether Trade All & End Turn is allowed after single trades in the same turn (assumed yes; the wiki says "no playable cards at the start of their turn").
+- When you can't play and can't make a single trade, whether the turn can pass without Trade All & End Turn (the solver shows "Turn passes" then, next to Trade All).
+- What happens when the deck runs out.
 
 ## How it decides
 - Expectimax search: every unknown draw is averaged by its exact odds (cards not on the board, in either hand, or in the discards), and the House picks the reply that is worst for you (or the most points now, a setting).
