@@ -14,13 +14,14 @@ Everything runs in your browser. Nothing is uploaded.
 - You may trade with a playable hand. Every card held at the start of the turn can be traded once, one at a time.
 - A card drawn this turn can't be traded ("Cards drawn this turn may not be discarded") but can be played straight away.
 - A hand can hold 3 or more Jokers.
+- If you can play a card you must: you can't end your turn while holding one. The match ends only when all 13 slots are filled; a Joker on the board counts as a card there.
 
 **Not confirmed yet** (settings under *Rules*; defaults marked "assumed"):
 - Single trades: limited to 4 per turn only (default), or also per match (enter trades left).
 - Trade All & End Turn: cost (default 0), whether it is allowed at 0 points, whether it is allowed after single trades (assumed yes, when you have no play).
 - Card onto a Joker: takes the Joker into your hand, draws nothing, scores 0 (1 is a setting); any board Joker can be taken.
 - Deck: 4 of each rank and 4 Jokers (both settings). Discarded cards leave the game (default) or go back into the deck.
-- With no play you may end your turn for free; with a play you must play. The match ends only when all 13 slots are filled (confirmed); a Joker on the board counts as a card there.
+- With no play, ending your turn costs nothing.
 
 ## How it decides
 - Expectimax search: every unknown draw is averaged by its exact odds (cards not on the board, in either hand, or in the discards), and the House picks the reply that is worst for you (or the most points now, a setting).
