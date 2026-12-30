@@ -3,7 +3,7 @@
 // localhost are not locked. To change the password, replace HASH; everyone is then asked once more. New value, in any
 // browser's console on an https page (letter case and spaces around the password don't matter, so give it in lower case):
 //   crypto.subtle.digest('SHA-256',new TextEncoder().encode('portau:'+'new password')).then(b=>console.log([...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')))
-(()=>{const HASH='838e9798f6182d3fa15389990be37fffcc4301abb1dc4a83b9e0323ed9c05ef5',KEY='portau_gate',root=document.documentElement;
+(()=>{const HASH='d74a5cc323e1b0171880ea32f045a6531d7046835712a26be3586ae8b23c829b',KEY='portau_gate',root=document.documentElement;
 if(location.protocol==='file:'||['localhost','127.0.0.1'].includes(location.hostname)||!(window.crypto&&crypto.subtle))return;
 try{if(localStorage.getItem(KEY)===HASH)return}catch(e){}
 root.classList.add('locked');                       // set before the page is drawn, so it never flashes up
