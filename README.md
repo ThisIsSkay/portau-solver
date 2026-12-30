@@ -6,6 +6,8 @@ Fan-made solver for **Portau**, the 13-slot card minigame in Warframe. Enter the
 
 Everything runs in your browser. Nothing is uploaded.
 
+The page asks for a shared password once per browser (`js/gate.js`). It only keeps the page out of plain sight; it is not real security, since this code is public.
+
 ## Rules
 **Confirmed in game** (fixed in the solver):
 - Slots A to K; a rank card only goes in its own slot, a Joker in any empty slot. Each hand holds 4 cards.
@@ -72,6 +74,6 @@ Every change of the game is recorded in your browser: each scan, each "Did this"
 ## Develop
 No build step. Open `index.html`, or serve the folder. Tests: `node tests/run.js` checks the engine against an independent brute-force solver (plays, single trades, runs of forced trades with no play, the turn passing, Trade All) and the trading rules. `node tests/calibrate.js` re-measures the win-chance table. `node tests/selfplay.js A B games` plays full matches between two strategies (greedy, holdjk, deny, denyhold, capfirst, tradeearly, solver1–4) and prints who finishes ahead.
 
-Browser tests (Playwright): `tests/app-state.js` (advice, "Did this", trades and deck bookkeeping, Undo), `tests/log.js` (match log and saved position), `tests/worker.js` (the background look-ahead: page stays free, same advice as on the page at 4 plays, a stopped worker's late error ignored), `tests/scan-vote.js`, `tests/scan-turn.js` and `tests/scan-live.js` (live reading, capture start and stop, uploads, window size). Tests that read a real screenshot (`scan-trades`, `scan-tray`, `scan-vote-live`, `scan-rate`, `scan-match6`, and part of `scan-live`) take it from `SHOT=path/to/table.png`; screenshots are not in the repo.
+Browser tests (Playwright): `tests/app-state.js` (advice, "Did this", trades and deck bookkeeping, Undo), `tests/log.js` (match log and saved position), `tests/gate.js` (lock screen; set PW to the password to test unlocking), `tests/worker.js` (the background look-ahead: page stays free, same advice as on the page at 4 plays, a stopped worker's late error ignored), `tests/scan-vote.js`, `tests/scan-turn.js` and `tests/scan-live.js` (live reading, capture start and stop, uploads, window size). Tests that read a real screenshot (`scan-trades`, `scan-tray`, `scan-vote-live`, `scan-rate`, `scan-match6`, and part of `scan-live`) take it from `SHOT=path/to/table.png`; screenshots are not in the repo.
 
 Not affiliated with or endorsed by Digital Extremes. Warframe and Portau belong to Digital Extremes.
