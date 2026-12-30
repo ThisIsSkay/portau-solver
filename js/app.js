@@ -112,6 +112,9 @@ function analyse(){
     $('out').innerHTML='<p class="note">Press New game to start again.</p>';$('mvTitle').textContent='Game over';$('verdict').classList.remove('busy');return}
   const st=baseState(view),opt=opts(view),win=opt.obj==='win',diff=st.sc[0]-st.sc[1],pos=posSig();
   const hs=sum(st.h[0]),deckLeft=st.dn>0&&sum(st.dk)>0,os=sum(st.h[1]);
+  // no card of the side to move entered yet (a new game, or after Trade All): there is nothing to work out
+  if(!hs&&deckLeft&&!unreadN(view)){lastRes=[];$('mvTitle').textContent=(me?'Your':"The House's")+' options';$('out').innerHTML='<p class="note">Options show here once the cards are in.</p>';
+    $('verdict').innerHTML=`<div class="big">${me?'Add your cards':"Add the House's cards"}</div><div class="why">Tap them under <b>${me?'Your hand':'House hand'}</b>, or scan the game.</div>`;$('verdict').classList.remove('busy');return}
   const sn=seen(),over4=R.filter((r,i)=>sn[i]>limit(i));
   // a card the scanner saw but could not read is not a card still to come: say so, and where to fix it
   const uM=Math.min(unreadN(view),4-hs),uO=Math.min(unreadN(1-view),4-os),cs=n=>n===1?'1 card':n+' cards',it=n=>n===1?'it':'them';
@@ -179,9 +182,12 @@ function analyse(){
     `${me?'No play. Best option':'House has no play. Its best option'}: <b>${optText(r,me)}</b>`;
   const why=r.type==='play'?`${r.m.cap?'Takes the Joker'+(S.cap?' for +'+S.cap:''):'+'+r.m.pts+' now'}${r.last?', the last slot: game over':r.hn?`, then ${me?'the House':'you'} can score +${r.hn.pts}${shown}`:''}.`:
     r.type==='end'?(tradesNote.length?tradesNote.join('; ').replace(/^./,c=>c.toUpperCase())+'.':''):what(r)+'.';
+  // nothing to play among the cards entered, but one is missing (the card just drawn, or one not read): it may fit
+  const part=noPlay&&hs<4&&deckLeft;
   if(!me){// the House's turn: nothing for you to do; its likely move is shown as information, not as advice
     const likely=r.type==='play'?`play ${mvText(r.m)}`:r.type==='end'?'none (no play and no trade possible, so its turn passes)':optText(r,false).replace(/^Trade/,'trade');
     $('verdict').innerHTML=`<div class="big">House's turn: wait</div><div class="why">Its likely move: ${likely}. ${win?`Your win chance: ${pc(1-r.v)}`:`Your edge: ${sg(-r.edge)}`}. Advice for you shows when your turn starts (your cards are the bottom row in the game).${unreadNote}</div>`}
+  else if(part)$('verdict').innerHTML=`<div class="big">Add your missing card${hs<3?'s':''} first</div><div class="why">None of the ${hs===1?'one card':hs+' cards'} entered can be played, but the missing ${hs<3?'ones':'one'} may fit. Add ${hs<3?'them':'it'} under <b>Your hand</b>, or scan.${unreadNote}</div>`;
   else $('verdict').innerHTML=`<div class="big">${head}</div><div class="why">${why} ${win?`${me?'Win chance':'House win chance'}: ${pc(r.v)}`:`${me?'Edge':'House edge'} over ${used} plays: ${sg(r.edge)}`}.${after}${unreadNote}</div>`;
   if(done&&window.PortauLog)PortauLog.advice(S,{depth:used,options:res.slice(0,4).map(x=>({opt:optText(x,me),now:nowTxt(x),value:valTxt(x)}))});
   $('verdict').classList.toggle('busy',!done);if(!done)$('verdict').querySelector('.why').insertAdjacentHTML('beforeend',' <span class="deeper">Looking deeper…</span>');
@@ -231,8 +237,8 @@ $('reset').onclick=()=>{push();TS=null;if(window.PortauLog)PortauLog.newMatch();
   tc:S.tc,dp:S.dp,hm:S.hm,cap:S.cap,ob:S.ob,ac:S.ac,rc:S.rc,cr:S.cr,cj:S.cj};render()};
 const num=(v,lo,hi=999)=>{const n=parseInt(v,10);return Number.isFinite(n)?Math.min(hi,Math.max(lo,n)):lo};
 const optNum=v=>v===''?null:num(v,0,99);
-$('s0').onchange=e=>{push();S.sc[0]=num(e.target.value,0);render()};
-$('s1').onchange=e=>{push();S.sc[1]=num(e.target.value,0);render()};
+const setScore=p=>e=>{push();S.sc[p]=num(e.target.value,0);base(t=>{t.sc[p]=S.sc[p]+(p===t.turn?t.T*S.tc:0)});render()};
+$('s0').onchange=setScore(0);$('s1').onchange=setScore(1);
 $('tl0').onchange=e=>{S.tl[0]=optNum(e.target.value);baseTl(0);render()};
 $('tl1').onchange=e=>{S.tl[1]=optNum(e.target.value);baseTl(1);render()};
 $('dn').onchange=e=>{S.dn=e.target.value===''?null:num(e.target.value,0,99);base(t=>{t.dn=S.dn==null?null:S.dn+(S.rc?0:t.T)});render()};
@@ -265,32 +271,50 @@ const diffN=(a,b)=>{const c=counts(a);let n=0;for(const x of b)if(c[x]>0)c[x]--;
 function tradeRank(p,avail){const a=lastRes[0],dead=()=>{const d=TS.h[p].find(r=>r<13&&S.b[r]===1&&avail[r]>0);return d===undefined?null:d};
   if(a&&a.type==='trade'&&S.turn===p){if(a.dead)return dead();if(avail[a.c]>0)return a.c}
   return dead()}
-window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
-  const oldB=S.b.slice(),oldH=S.h.map(h=>h.slice()),oldTurn=S.turn,read=[0,1].map(p=>!!(r.scores&&r.scores[p]!=null));
+// a different match: 3 or more board cards gone at once (1-2 = a misread), or an almost empty board at 0-0
+const newTable=(was,now,sc)=>{const gone=was.filter((x,i)=>x&&!now[i]).length;
+  return gone>=3||(gone>0&&now.filter(Boolean).length<=1&&!!sc&&sc[0]===0&&sc[1]===0)};
+window.PortauApp={newTable,apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=meta||null;
+  const oldB=S.b.slice(),oldH=S.h.map(h=>h.slice()),oldSc=S.sc.slice(),oldTurn=S.turn,read=[0,1].map(p=>!!(r.scores&&r.scores[p]!=null));
+  // another match on the table (board cards never leave): what was tracked in the last one no longer counts
+  if(newTable(oldB,r.board,r.scores)){S.disc=Array(14).fill(0);S.dn=null;S.tl=[null,null];S.ps=0;TS=null}
   if(r.scores)r.scores.forEach((v,p)=>{if(v!=null)S.sc[p]=Math.max(0,v)});   // scores read from the screen
   S.b=r.board.slice();S.h=[r.hands[0].slice().sort((a,b)=>a-b),r.hands[1].slice().sort((a,b)=>a-b)];
   unread={h:S.h.map(h=>h.join()),n:[0,1].map(p=>meta&&meta.cards&&meta.cards[p]?meta.cards[p].filter(c=>c.r==null).length:0)};
   if((r.turn===0||r.turn===1)&&r.turn!==S.turn)S.turn=r.turn;
   const boardMoved=S.b.join()!==oldB.join();
   if(!TS||boardMoved||S.turn!==oldTurn||TS.turn!==S.turn){
-    // the turn that ended. Each card that landed in an empty slot was a normal play and drew a card (a card onto a Joker
-    // draws none). A turn that passed with no card played but a different hand was Trade All & End Turn: the old hand
-    // was discarded and 4 cards drawn (2+ cards must differ, so one misread card is not taken for it).
+    // the turn (or turns) that ended. Each card that landed in an empty slot was a normal play and drew a card (a card
+    // onto a Joker draws none); trades and Trade All made on the way are worked out by stepOf (js/step.js).
+    let st=null,passed=null;
     if(TS&&!oldB.some((x,i)=>x&&!S.b[i])){
       const k=S.b.filter((x,i)=>x&&!oldB[i]).length;
       if(k&&S.dn!=null)S.dn=Math.max(0,S.dn-k);
-      const m=oldTurn;
-      if(!boardMoved&&S.turn!==oldTurn&&TS.turn===m&&oldH[m].length===4&&S.h[m].length===4&&diffN(oldH[m],S.h[m])>=2){
-        if(!S.rc)for(const x of oldH[m])S.disc[x]++;
-        if(S.dn!=null&&!S.rc)S.dn=Math.max(0,S.dn-4)}}
-    resetTurn();turnStart(read)}
+      if(read[0]&&read[1])st=stepOf({b:oldB,h:oldH,sc:oldSc,turn:oldTurn},{b:S.b,h:S.h,sc:S.sc,turn:S.turn},{tc:S.tc,cap:S.cap,ac:S.ac});
+      // more of a rank than the deck holds: a misread, not a trade
+      if(st&&!S.rc){const c=seen();st.gone.forEach(g=>g.forEach(x=>c[x]++));if(st.gone.flat().some(x=>c[x]>limit(x)))st=null}
+      if(st)logMeta={...logMeta,step:st};
+      if(!boardMoved&&S.turn!==oldTurn&&!(st&&st.all[oldTurn]))passed={p:oldTurn,h:oldH[oldTurn]}}
+    const book=p=>{const T=st.trades[p];if(!S.rc)for(const x of st.gone[p])S.disc[x]++;
+      if(S.dn!=null&&!S.rc)S.dn=Math.max(0,S.dn-T-(st.all[p]?4:0));if(S.tl[p]!=null)S.tl[p]=Math.max(0,S.tl[p]-T)};
+    const p=S.turn;if(st)for(const q of [0,1])if(!(q===p&&st.open))book(q);
+    resetTurn();turnStart(read);TS.passed=passed;
+    // trades the side to move has already made this turn: its turn started with the hand and score from before them
+    if(st&&st.open){const T=st.trades[p],n=counts(oldH[p]),now=counts(S.h[p]);TS.h[p]=oldH[p].slice();TS.sc[p]=S.sc[p]+T*S.tc;TS.T=T;TS.minc=n.map((v,x)=>Math.min(v,now[x]));
+      for(let x=0;x<14;x++)for(let j=n[x];j<now[x];j++)S.fr[p].push(x);book(p)}}
   else{const p=S.turn,q=1-p;
     // the starting score was not read: the first score read this turn is the start (plus a point per card changed since)
     if(!TS.scOk[p]&&read[p]){TS.sc[p]=S.sc[p]+diffN(TS.h[p],S.h[p])*S.tc;TS.scOk[p]=true}
     const T=S.tc>0?Math.round((TS.sc[p]-S.sc[p])/S.tc):0;
+    // no trade yet this turn: a hand that reads differently now (a card first unknown or misread) is the turn's real start
+    if(read[p]&&!T&&!TS.T&&!S.fr[p].length&&!(S.pf===p&&S.pfN>0)&&S.h[p].length===4&&TS.h[p].join()!==S.h[p].join()){TS.h[p]=S.h[p].slice();TS.minc=null}
     if(S.h[p].length===4){const n=counts(S.h[p]);TS.minc=TS.minc?TS.minc.map((v,x)=>Math.min(v,n[x])):n}
     // marks on the other side's hand never carry over (only the side to move trades)
     S.fr[q]=[];
+    // the turn passed with no card played, and the new hand of Trade All & End Turn shows only now
+    if(TS.passed&&S.h[q].length===4&&diffN(TS.passed.h,S.h[q])>=2){const h=TS.passed.h;TS.passed=null;
+      if(h.length===4&&!movesFor(S.b,counts(h),S.cap).length){if(!S.rc)for(const x of h)TS.disc[x]++,S.disc[x]++;
+        if(TS.dn!=null&&!S.rc){TS.dn=Math.max(0,TS.dn-4);S.dn=Math.max(0,S.dn-4)}}}
     if(T>0&&T<=4){const t0=counts(TS.h[p]),n=counts(S.h[p]),gone=[],fr=[];
       for(let x=0;x<14;x++){for(let k=n[x];k<t0[x];k++)gone.push(x);for(let k=t0[x];k<n[x];k++)if(fr.length<T)fr.push(x)}
       // copies that left and came back since the turn began: traded away, then drawn again
@@ -307,6 +331,9 @@ window.PortauApp={apply(r,meta){push();logSrc=meta&&meta.src||'scan';logMeta=met
       const c=counts(S.h[p]),fr=[];for(const x of S.fr[p])if(c[x]>0){c[x]--;fr.push(x)}
       if(S.pf===p&&S.pfN>0){const o=counts(TS.h[p]);for(const x of S.h[p]){if(o[x]>0){o[x]--;continue}if(S.pfN>0&&c[x]>0){c[x]--;fr.push(x);S.pfN--}}}
       S.fr[p]=fr}}
-  render()}};
+  render()},
+  // for tests/track.js: put the bookkeeping right after a slip, so that each slip is counted once
+  testSet(s,fr){S.disc=s.disc.slice();S.dn=s.dn;S.fr=[[],[]];S.fr[S.turn]=fr.slice();const h=TS.h,c=S.sc[S.turn];turnStart();
+    if(fr.length){TS.sc[S.turn]=c+fr.length*S.tc;TS.T=fr.length;TS.h=h}save()}};
 logSrc='load';render();
 }

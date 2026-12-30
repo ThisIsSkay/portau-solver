@@ -10,8 +10,9 @@ const REF={H:1152,CX:1000,
 const RANKS=['A','2','3','4','5','6','7','8','9','10','J','Q','K','Joker'];
 const GW=16,GH=20;   // glyph feature size (ink darkness, 16 x 20 cells)
 // ---------- pixels ----------
-function frame(src){const w=src.videoWidth||src.naturalWidth||src.width,h=src.videoHeight||src.naturalHeight||src.height;
-  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.drawImage(src,0,0);
+// scale: shrink to this scale first (live scan of a very large window: the reader does not need more, and reads faster)
+function frame(src,scale=1){const w=Math.round((src.videoWidth||src.naturalWidth||src.width)*scale),h=Math.round((src.videoHeight||src.naturalHeight||src.height)*scale);
+  const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high';x.drawImage(src,0,0,w,h);
   return {W:w,H:h,d:x.getImageData(0,0,w,h).data,canvas:c}}
 const px=(f,x,y)=>{x=Math.max(0,Math.min(f.W-1,x|0));y=Math.max(0,Math.min(f.H-1,y|0));const i=(y*f.W+x)*4;return [f.d[i],f.d[i+1],f.d[i+2]]};
 const isWhite=([r,g,b])=>{const mn=Math.min(r,g,b),mx=Math.max(r,g,b);return mn>165&&mx-mn<70};
@@ -225,8 +226,8 @@ function readTurn(f,pose,mHint){const t=PORTAU_TEMPLATES.label;if(!t)return null
     if(!L[1-turn]||L[1-turn].guess)L[1-turn]={x:best.X,y:best.Y+(turn?761:-761)*k,guess:true}}
   return {turn,score:best.v,m:best.m}}
 // ---------- scores ("N POINTS" above each portrait) ----------
-// White text: pieces of text height, grouped into lines and words; the score is the first word of a line whose
-// next word is wide (POINTS). Each digit is matched against PORTAU_TEMPLATES.digits.
+// White text: pieces of text height, grouped into lines; the score is what stands before the widest gap at the start of a line, with
+// a wide word (POINTS) after it. Each digit is matched against PORTAU_TEMPLATES.digits.
 const DGX=7,DGY=10;
 function digitFeat(f,b){const pad=1,x0=b.x-pad,y0=b.y-pad,w=b.w+2*pad,h=b.h+2*pad,o=[];
   for(let gy=0;gy<DGY;gy++)for(let gx=0;gx<DGX;gx++){let t=0;for(let sy=0;sy<3;sy++)for(let sx=0;sx<3;sx++){
@@ -252,8 +253,13 @@ function textLines(f,x0,y0,x1,y1,k){x0=Math.max(0,Math.round(x0));y0=Math.max(0,
   return lines}
 function readScoreIn(f,x0,y0,x1,y1,k){const T=(typeof PORTAU_TEMPLATES!=='undefined'&&PORTAU_TEMPLATES.digits)||[];if(!T.length)return null;
   let best=null;
-  for(const L of textLines(f,x0,y0,x1,y1,k)){if(L.words.length<2)continue;const num=L.words[0],next=L.words[1];
-    const nw=next[next.length-1].x+next[next.length-1].w-next[0].x;if(num.length>3||nw<L.h*1.8)continue;
+  if(k<0.6)return null;   // digits under about 10 pixels tall: a wrong score is worse than none
+  for(const L of textLines(f,x0,y0,x1,y1,k)){const I=L.items;if(I.length<2)continue;
+    // the number ends at the widest gap among the first pieces: in a smaller window the 1 of a 16 can stand as far from
+    // the 6 as a word does, or a letter of POINTS can be missing. What follows must still be as wide as a word.
+    const gap=i=>I[i+1].x-(I[i].x+I[i].w);let cut=0;for(let i=1;i<Math.min(3,I.length-1);i++)if(gap(i)>gap(cut))cut=i;
+    const num=I.slice(0,cut+1);let end=I[cut+1].x+I[cut+1].w;for(let i=cut+2;i<I.length&&I[i].x-end<L.h*1.5;i++)end=I[i].x+I[i].w;
+    if(gap(cut)<L.h*0.15||gap(cut)>L.h*2||end-I[cut+1].x<L.h*1.8)continue;
     let ok=true,val=0,worst=0;const ds=[];
     for(const c of num){const g=digitFeat(f,c);let b1=9,b2=9,d1=-1;
       for(const t of T){const d=ddist(g,t);if(d<b1){if(t.d!==d1)b2=b1;b1=d;d1=t.d}else if(d<b2&&t.d!==d1)b2=d}
@@ -265,6 +271,12 @@ function readScores(f,pose){if(!pose)return null;const k=pose.k,ox=pose.ox,oy=po
   const top=readScoreIn(f,ox+30*k,Math.max(0,oy+40*k),ox+330*k,oy+260*k,k);
   const bot=readScoreIn(f,ox+30*k,oy+760*k,ox+330*k,Math.min(f.H,oy+1060*k),k);
   return {you:bot,house:top}}
+// The playable glow can wash out one side of the rank so only part of it is boxed: try the box at the usual widths for
+// its height, held at its left, right and centre; take a match only if it is clearly the best.
+function widened(f,gl,lib){let best=null;if(gl&&gl.box)for(const wr of [0.65,0.8,0.5,0.95])for(const at of [1,0,0.5]){const b=gl.box,nw=Math.round(b.h*wr);if(nw<=b.w+1)continue;
+  const nb={x:Math.round(b.x-(nw-b.w)*at),y:b.y,w:nw,h:b.h},g={v:inkFeat(f,nb),aspect:nb.w/nb.h,box:nb},c=classify(g,lib);
+  if(c.rank!=null&&c.d<0.24&&c.margin>0.1&&(!best||c.d<best.cl.d))best={gl:g,cl:{...c,widened:true}}}
+  return best}
 // ---------- full read ----------
 function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameArea(f);let M=mapper(g);
   const pose=locate(f,hint);
@@ -296,19 +308,17 @@ function read(src,lib,textLib,hint){const f=src.d?src:frame(src);const g=gameAre
     if(!gl){gl=glyph(f,cx,cy,w,h);cl=classify(gl,lib)}
     // your fan of cards can sit a little left or right of its usual place (seen after trades): when the usual corner
     // window finds no rank, look a little to each side, nearest first, and keep the first rank found
+    // (first the glow-clipped widths at the usual place: part of a 4 seen from the side can pass for an A)
+    if(p===0&&cl.rank==null){const w2=widened(f,gl,lib);if(w2){gl=w2.gl;cl=w2.cl}}
     if(p===0&&cl.rank==null)for(const dx of [-0.15,0.12,-0.3]){const X=cx+w*dx,g2=glyph(f,X,cy,w,h);if(!g2)continue;const c2=classify(g2,lib);
-      if(c2.rank!=null){gl=g2;cl={...c2,shifted:true};break}}
+      if(c2.rank!=null){const w2=widened(f,g2,lib);if(w2&&w2.cl.d<c2.d){gl=w2.gl;cl={...w2.cl,shifted:true}}else{gl=g2;cl={...c2,shifted:true}}break}}
     // Joker: its corner reads J-O-K-E-R down one column, which the rank reader can mistake for a J or miss altogether
     if(wf<0.6){let n=0;if(p===0)n=letterStack(f,cx-w*0.66,cy-h*0.66,cx-w*0.02,cy-h*0.02,h);
       else{const c=cardBox(f,cx,cy,w,h);if(c)n=letterStack(f,c.x-c.w*0.05,c.y-c.h*0.05,c.x+c.w*0.4,c.y+c.h*0.75,c.h)}
       // the J at the top of JOKER can pass for a J: a J corner with 3+ stacked letters is the Joker (a real J shows 2 at most)
       if(n>=4||(n>=3&&cl.rank===10))cl={rank:13,guess:13,d:0,margin:1,stack:n}}
     if(!gl&&cl.rank==null&&whiteFrac(f,cx-w*0.35,cy-h*0.35,cx+w*0.35,cy+h*0.35,130)<0.3)return empty();   // cards are 0.45+ here, even small artwork ones
-    // the playable glow can wash out one side of the rank so only part of it is boxed: try the box at the usual widths
-    // for its height, held at its left, right and centre; take a match only if it is clearly the best
-    if(cl.rank==null&&gl&&gl.box)for(const wr of [0.65,0.8,0.5,0.95])for(const at of [1,0,0.5]){const b=gl.box,nw=Math.round(b.h*wr);if(nw<=b.w+1)continue;
-      const nb={x:Math.round(b.x-(nw-b.w)*at),y:b.y,w:nw,h:b.h},g2={v:inkFeat(f,nb),aspect:nb.w/nb.h,box:nb},c2=classify(g2,lib);
-      if(c2.rank!=null&&c2.d<0.24&&c2.margin>0.1&&(cl.rank==null||c2.d<cl.d)){gl=g2;cl={...c2,widened:true}}}
+    if(cl.rank==null){const w2=widened(f,gl,lib);if(w2){gl=w2.gl;cl=w2.cl}}
     const box=gl&&gl.box;
     res.hands[p].push(cl.rank);res.boxes.push({kind:"hand",p,j,cx,cy,w,h,box,glyph:gl,cl,wf})});
   // a shifted window must not have read the neighbouring card's corner

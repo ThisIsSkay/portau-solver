@@ -42,6 +42,8 @@ const match=()=>last()?last().match:1;
 // an entry's position: the advice shown is matched to it, so everything the advice depends on is in it (discards, cards
 // drawn this turn, cards in the deck, trades left and the rules settings)
 const sigOf=S=>JSON.stringify([S.b,S.h,S.sc,S.turn,S.ps,S.disc,S.fr,settingsOf(S)]);
+// times are stored in UTC and shown in the player's own time zone
+const clock=t=>{const d=new Date(t);return isNaN(d)?t.slice(11,19):d.toLocaleTimeString([],{hour12:false})};
 const txtCard=c=>c[0]<0?'?':R[c[0]]+(c[1]||'');
 const boardTxt=b=>b.map((x,i)=>x===0?'.':x===2?'JKR':R[i]).join(' ');
 const who=p=>p===0?'You':'House';
@@ -56,7 +58,7 @@ function handsOf(S,src,meta,prev){
     const pool=prev&&prev.match===match()?prev.h[p].slice():[];
     return S.h[p].map(r=>{const k=pool.findIndex(c=>c[0]===r);if(k>=0){const c=pool.splice(k,1)[0];return [r,c[1]]}
       return [r,src==='manual'?'*':'']})})}
-function check(prev,cur,set){
+function check(prev,cur,set,step){   // step: what stepOf (js/step.js) worked out for a scan that came after several steps
   const probs=[],notes=[],events=[];
   // card counts: board + hands (+ discards when they leave the game) can't exceed the deck
   const n=Array(14).fill(0);cur.b.forEach((x,i)=>{if(x===1)n[i]++;if(x===2)n[13]++});
@@ -70,8 +72,9 @@ function check(prev,cur,set){
   // plays: who played is whoever's hand lost that card (else whose turn it was); points are counted in turn order
   const placed=[],caps=[],gain=[0,0],lost=[0,1].map(p=>minus(prev.h[p],cur.h[p]));
   for(let i=0;i<13;i++){const a=prev.b[i],b=cur.b[i];if(a===b)continue;
-    if(a===0){const c=b===2?13:i;
-      let p=[0,1].find(q=>lost[q].includes(c));if(p!==undefined)lost[p].splice(lost[p].indexOf(c),1);
+    if(a===0){const c=b===2?13:i,sp=step&&step.plays.find(x=>x.s===i);
+      let p=sp?sp.p:[0,1].find(q=>lost[q].includes(c));if(sp){const k=lost[p].indexOf(c);if(k>=0)lost[p].splice(k,1)}
+      else if(p!==undefined)lost[p].splice(lost[p].indexOf(c),1);
       else{const had=[0,1].filter(q=>prev.h[q].some(x=>x[0]===c)),unk=[0,1].filter(q=>prev.h[q].some(x=>x[0]<0)||prev.h[q].length<4);
         p=had.includes(prev.turn)?prev.turn:had.length?had[0]:unk.includes(prev.turn)?prev.turn:unk.length?unk[0]:-1}
       if(p<0)probs.push(`${R[c]} appeared at slot ${R[i]}, but it was in neither hand`);
@@ -82,6 +85,9 @@ function check(prev,cur,set){
   placed.sort((x,y)=>(x.p!==prev.turn)-(y.p!==prev.turn));const bb=prev.b.slice();
   for(const x of placed){const pts=slotPts(bb,x.i);bb[x.i]=x.c===13?2:1;if(x.p>=0)gain[x.p]+=pts;
     events.push(`${x.p<0?'Someone':who(x.p)} played ${R[x.c]} at ${R[x.i]} (+${pts})`)}
+  // trades made on the way (between two reads)
+  if(step)for(const p of [0,1]){const T=step.trades[p],g=step.gone[p].map(r=>R[r]).join(' ');gain[p]-=T*set.tc+(step.all[p]?set.ac:0);
+    if(step.all[p])events.push(`${who(p)} traded all (${g})`);else if(T)events.push(`${who(p)} traded ${g||'a card'}${T>step.gone[p].length&&g?' and drew a rank back':''} (−${T*set.tc})`)}
   // with both scores read from the screen, the points must match the rules
   // (a capture, a rank played onto its Joker, scores the capture setting)
   const plays=placed.concat(caps);
@@ -90,7 +96,7 @@ function check(prev,cur,set){
   if(placed.length>2)probs.push(`${placed.length} cards appeared on the board at once: some steps were missed`);
   const empty=cur.b.every(x=>x===0);
   const boardMoved=cur.b.some((v,i)=>v!==prev.b[i]);   // a capture changes the board too: it is not a trade
-  if(!placed.length&&!boardMoved&&!empty)for(const p of [0,1]){const out=minus(prev.h[p],cur.h[p]),inn=minus(cur.h[p],prev.h[p]);
+  if(!placed.length&&!boardMoved&&!empty)for(const p of [0,1]){if(step&&(step.all[p]||step.trades[p]))continue;const out=minus(prev.h[p],cur.h[p]),inn=minus(cur.h[p],prev.h[p]);
     const ds=cur.sc[p]-prev.sc[p];
     if(out.length>1&&out.length===inn.length&&set.tc>0&&ds===-out.length*set.tc&&cur.turn===p)events.push(`${who(p)} traded ${out.map(r=>R[r]).join(' ')} for ${inn.map(r=>R[r]).join(' ')} (${out.length} trades)`);
     else if(out.length===1&&inn.length===1){events.push(`${who(p)} traded ${R[out[0]]} for ${R[inn[0]]}`);
@@ -109,13 +115,13 @@ function add(S,src,meta){
   const prev=last(),h=handsOf(S,src,meta,prev);
   let m=match();
   // a new match: the board was cleared, or 3+ board cards are gone at once (another game; 1-2 = a misread, flagged below)
-  if(prev&&prev.match===m&&prev.b.some(x=>x)&&(S.b.every(x=>x===0)||S.b.filter((x,i)=>prev.b[i]&&!x).length>=3))m++;
+  if(prev&&prev.match===m&&prev.b.some(x=>x)&&(S.b.every(x=>x===0)||window.PortauApp.newTable(prev.b,S.b,S.sc)))m++;
   const set=settingsOf(S),setS=JSON.stringify(set);
   const e={n:(prev?prev.n:0)+1,match:m,time:new Date().toISOString(),src,turn:S.turn,sc:S.sc.slice(),b:S.b.slice(),h,disc:S.disc?S.disc.slice():null,fr:S.fr?S.fr.map(x=>x.slice()):null,ps:S.ps,sig:sigOf(S)};
   if(!prev||prev.match!==m||prev.setS!==setS){e.settings=set}e.setS=setS;
   if(meta&&meta.action)e.action=meta.action;
   e.scoreRead=meta&&meta.scoreRead?meta.scoreRead.slice():prev&&prev.match===m&&prev.sc.join()===S.sc.join()?prev.scoreRead:null;
-  const c=check(prev,e,set);e.events=c.events;e.problems=c.probs;e.notes=c.notes;
+  const c=check(prev,e,set,meta&&meta.step);e.events=c.events;e.problems=c.probs;e.notes=c.notes;
   // why a scan changed the turn: the game's label, or the hand a card that landed came from
   if(meta&&meta.turnWhy&&/^scan/.test(src))e.events=e.events.map(x=>/^Turn: /.test(x)?`${x} (${meta.turnWhy})`:x);
   if(S.b.every(x=>x))e.events.push(`Game over: ${S.sc[0]>S.sc[1]?'you win':S.sc[0]<S.sc[1]?'House wins':'draw'} ${S.sc[0]}–${S.sc[1]}`);
@@ -166,7 +172,7 @@ function draw(){const L=$('lgList');if(!L)return;const m=match(),cur=E.filter(e=
   $('lgSum').textContent=E.length?`Match ${m}: ${cur.length} entr${cur.length===1?'y':'ies'}. ${E.length} in all, ${bad} need${bad===1?'s':''} review.`:'Nothing recorded yet. Every change of the game state is logged here.';
   L.innerHTML=cur.slice(-40).reverse().map(e=>{const flag=e.problems&&e.problems.length;
     const top=e.advice&&e.advice.options&&e.advice.options[0];
-    return `<li class="lg${flag?' bad':''}"><div class="lgh"><b>#${e.n}</b> <span class="note">${e.time.slice(11,19)} · ${esc(e.src)} · ${who(e.turn)} to move · ${e.sc.join('–')}</span>`+
+    return `<li class="lg${flag?' bad':''}"><div class="lgh"><b>#${e.n}</b> <span class="note">${esc(clock(e.time))} · ${esc(e.src)} · ${who(e.turn)} to move · ${e.sc.join('–')}</span>`+
       `${e.pic&&P[e.pic]?` <button data-lgpic="${esc(e.pic)}">picture</button>`:''} <button data-lgnote="${e.n}">${e.note?'edit note':'add note'}</button></div>`+
       (e.action?`<div>Did: <b>${esc(e.action)}</b></div>`:'')+
       (e.events&&e.events.length?`<div>${e.events.map(esc).join(' · ')}</div>`:'')+

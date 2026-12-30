@@ -8,7 +8,7 @@ const page=async init=>{const p=await b.newPage();p.on('pageerror',e=>errs.push(
 // storage that throws (blocked by the browser): the scanner still starts, at the default speed
 {const p=await page(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Blocked','SecurityError')}}));
  const r=await p.evaluate(()=>[!!window.PortauScanUI,typeof document.getElementById('scFile').onchange,document.getElementById('scRate').value]);
- ok(r[0]&&r[1]==='function'&&r[2]==='200','storage blocked: the scanner still starts at 5 scans/s ('+r.join(', ')+')');await p.close();errs.length=0}
+ ok(r[0]&&r[1]==='function'&&r[2]==='100','storage blocked: the scanner still starts at 10 scans/s ('+r.join(', ')+')');await p.close();errs.length=0}
 // Live scan pressed twice before the browser answers: Stop ends every capture and timer
 {const p=await page();const r=await p.evaluate(async()=>{const c=document.createElement('canvas');c.width=64;c.height=36;const streams=[];
    const draw=setInterval(()=>c.getContext('2d').fillRect(0,0,5,5),30);

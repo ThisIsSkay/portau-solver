@@ -28,10 +28,8 @@ function value0(s,p,d,o){if(s.b.every(x=>x))return term(s,o);
   if(d===0)return leaf(s,p,o);
   const ms=legal(s.b,s.h[p],o.cap);
   if(ms.length)return best(s,p,d,o,ms);
-  // with no play: trade (see stuck), or at the start of the turn Trade All & End Turn (its new hand judged by the leaf)
-  // (as the engine, only while at most 7 kinds of card can be drawn: each playable rank, the Joker, any dead card)
-  let kinds=0,deadK=0;for(let t=0;t<14;t++)if(s.dk[t]>0){if(t<13&&s.b[t]===1)deadK=1;else kinds++}
-  const v=stuck(s,p,d,o,s.h[p].slice());return tot(s)>0&&s.sc[p]>=(o.allCost||0)&&kinds+deadK<=7?pick(p)(v,tradeAll(s,p,1,o)):v}
+  return stuck(s,p,d,o,s.h[p].slice())}
+const mayAll=(s,p,o)=>tot(s)>0&&s.sc[p]>=(o.allCost||0);
 // Trade All & End Turn for side p: the hand is discarded, up to 4 new cards drawn, the turn ends.
 function tradeAll(s,p,d,o){let n0=structuredClone(s);n0.sc[p]-=o.allCost||0;
   if(o.recycle){for(let t=0;t<14;t++)n0.dk[t]+=s.h[p][t];if(Number.isFinite(n0.dn))n0.dn+=s.h[p].reduce((a,x)=>a+x,0)}
@@ -52,10 +50,15 @@ function best(s,p,d,o,ms){const after=mv=>ev(play(s,p,mv),n=>value(n,1-p,d-1,o))
 // A side with no play must trade, one card at a time, each card it held at the start of the turn once (el: those it
 // still holds), until a draw fits, which it must then play, or it can't trade any more; only then does the turn pass.
 function stuck(s,p,d,o,el){return memo(key(s,'s',p,d,el),()=>stuck0(s,p,d,o,el))}
-function stuck0(s,p,d,o,el){const c=el.findIndex((x,i)=>x>0&&s.h[p][i]>0);
-  if(c<0||!mayTrade(s,p,o)){const n=structuredClone(s);n.passes++;return value(n,1-p,d-1,o)}
-  const el2=el.slice();el2[c]--;
-  return ev(draws(discard(s,p,c,o),p),n=>{const ms=legal(n.b,n.h[p],o.cap);return ms.length?best(n,p,d,o,ms):stuck(n,p,d,o,el2)})}
+function stuck0(s,p,d,o,el){const c=el.findIndex((x,i)=>x>0&&s.h[p][i]>0),vs=[];
+  if(c>=0&&mayTrade(s,p,o)){const el2=el.slice();el2[c]--;
+    vs.push(ev(draws(discard(s,p,c,o),p),n=>{const ms=legal(n.b,n.h[p],o.cap);return ms.length?best(n,p,d,o,ms):stuck(n,p,d,o,el2)}))}
+  // or Trade All & End Turn, also after single trades (its new hand judged by the leaf; as the engine, only while at most
+  // 7 kinds of card can be drawn: each playable rank, the Joker, any dead card)
+  let kinds=0,deadK=0;for(let t=0;t<14;t++)if(s.dk[t]>0){if(t<13&&s.b[t]===1)deadK=1;else kinds++}
+  if(mayAll(s,p,o)&&kinds+deadK<=7)vs.push(tradeAll(s,p,1,o));
+  if(vs.length)return pick(p)(...vs);
+  const n=structuredClone(s);n.passes++;return value(n,1-p,d-1,o)}
 // All options of player 0 this turn, keyed like the engine's: p<card>_<slot>, t<rank>, td (any dead card), end, all.
 // level = trades already made this turn. A trade by choice is weighed only as the first step (if o.tradeDepth > 0):
 // after a trade a playable card must be played. With no play, trading is forced while possible, and the turn can be
@@ -70,8 +73,8 @@ function options0(s,d,level,o){const out={},ms=legal(s.b,s.h[0],o.cap);
     const key=c===J||s.b[c]!==1?'t'+c:'td';
     if(key==='td'&&out.td!==undefined&&Math.abs(out.td-v)>1e-9)out.tdMismatch=true;   // dead cards must all be alike
     out[key]=v}
-  if(!ms.length){if(!forced){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o)}
-    if(level===0&&tot(s)>0&&s.sc[0]>=(o.allCost||0))out.all=tradeAll(s,0,d,o)}
+  if(!ms.length){if(mayAll(s,0,o))out.all=tradeAll(s,0,level?1:d,o);   // after a trade: its new hand judged by the leaf
+    else if(!forced){const c=structuredClone(s);c.passes++;out.end=value(c,1,d-1,o)}}
   return out}
 // Root: a draw the House still owes is resolved first.
 function rootOptions(s,d,o){M=new Map();try{return rootOptions0(s,d,o)}finally{M=null}}

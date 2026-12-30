@@ -52,6 +52,22 @@ const cases={
  'no play and no trade possible (0 points): the turn passes':async x=>{await x(()=>{set('ac','1');
     PortauApp.apply({board:[...Array(12).fill(1),0],hands:[[0,1,2,3],[4,5,6,7]],scores:[0,3],turn:0})});
     return x(()=>/No play and no trade possible: your turn passes/.test(verdict())&&opts().join()==='Turn passes'&&/no single trades at 0 points/.test(document.getElementById('out').innerText))},
+ 'no play and 0 points: Trade All & End Turn is the only option':async x=>{await x(()=>PortauApp.apply({board:[...Array(12).fill(1),0],hands:[[0,1,2,3],[4,5,6,7]],scores:[0,3],turn:0}));
+    return x(()=>opts().join()==='Trade All & End Turn')},
+ 'one screenshot per turn: the House traded a 4, drew a Joker and played it (a real turn)':async x=>{await x(()=>{set('dn',40);PortauApp.apply({board:[...'1011101110000'].map(Number),hands:[[1,5,6,9],[0,3,10,11]],scores:[16,8],turn:0})});await x(()=>set('dn',40));
+    await x(()=>PortauApp.apply({board:[...'1111121110000'].map(Number),hands:[[5,6,9,11],[0,7,10,11]],scores:[23,14],turn:0}));return x(()=>state().disc.join('')==='00010000000000'&&state().dn===37)},
+ 'Trade All after four single trades, as in a logged match':async x=>{const b='1112011111111',a=(y,s,t)=>x(([b,y,s,t])=>PortauApp.apply({board:[...b].map(Number),hands:[y,[3,8,10,13]],scores:[s,16],turn:t}),[b,y,s,t]);
+    await a([0,6,12,12],21,0);await a([2,6,12,12],20,0);const o=await x(()=>opts().includes('Trade All & End Turn'));await a([5,6,8,9],17,0);await a([3,3,4,13],17,1);
+    return o&&x(()=>state().disc.reduce((p,q)=>p+q)===8&&state().disc[0]===1&&state().disc[12]===2)},
+ 'the next match starts with no discards, also without New game':async x=>{await x(()=>R());await x(()=>T());const had=await x(()=>state().disc[1]===1);
+    await x(()=>PortauApp.apply({board:[0,0,0,0,1,...Array(8).fill(0)],hands:[[0,1,2,3],[5,6,7,8]],scores:[0,0],turn:0}));return had&&x(()=>state().disc.every(v=>!v))},
+ 'a score corrected by hand is not taken for trades at the next scan':async x=>{await x(()=>R());await x(()=>set('s0',10));await x(()=>scan([1,1,9,12],10));
+    return x(()=>!state().fr[0].length&&state().disc.every(v=>!v))},
+ 'a card first unread, then a trade: only the card drawn by the trade is marked':async x=>{await x(()=>scan([1,9,12],12));await x(()=>scan([1,4,9,12],12));await x(()=>scan([4,5,9,12],11));
+    return x(()=>state().fr[0].join()==='5'&&state().disc[1]===1)},
+ 'new game: asks for the cards instead of advising a trade':async x=>{await x(()=>document.getElementById('reset').click());return x(()=>/Add your cards/.test(verdict())&&!opts().length)},
+ 'nothing to play among 3 cards entered: asks for the missing one':async x=>{await x(()=>PortauApp.apply({board:[...Array(12).fill(1),0],hands:[[0,1,2],[3,4,5,6]],scores:[3,3],turn:0}));
+    return x(()=>/Add your missing card first/.test(verdict()))},
  'Undo after a turn change undoes the turn change':async x=>{await x(()=>R());await x(()=>T());await x(()=>document.getElementById('tHouse').click());
     await x(()=>document.getElementById('undo').click());return x(()=>state().turn===0&&state().sc[0]===11)},
 };

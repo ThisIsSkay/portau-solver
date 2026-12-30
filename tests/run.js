@@ -1,6 +1,7 @@
 // Run with: node tests/run.js   (no dependencies)
 const E=require('../js/engine.js'),F=require('./reference.js');
-let failed=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)failed++};
+// SHARD=1/4: every 4th random position only, so that parts can run side by side (the other checks run in shard 0)
+const [SH,OF]=(process.env.SHARD||'0/1').split('/').map(Number);let failed=0;const ok=(c,m)=>{console.log((c?'ok   ':'FAIL ')+m);if(!c)failed++};
 let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;const ri=n=>Math.floor(rnd()*n);
 const Z=()=>Array(14).fill(0),sum=a=>a.reduce((x,y)=>x+y,0);
 const baseOpt={jb:0,cap:0,greedy:false,obj:'points',tie:0.5,tc:1,recycle:false,allCost:0,tradeDepth:2};
@@ -29,6 +30,7 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
   // a side with no play trades until a card fits: at depth 2 at most 2 trades a side keep the brute force quick
   // (longer runs of trades are checked at depth 1 here and on their own below)
   if(d===2)st.tl=st.tl.map(x=>Math.min(x,2));
+  if(it%OF!==SH)continue;
   const got=E.rootOptions(st,d,o),ref=F.rootOptions(structuredClone(st),d,o);
   if(ref.tdMismatch)tdBad++;
   const gk=new Set(got.map(x=>x.key)),rk=new Set(Object.keys(ref).filter(k=>k!=='tdMismatch'));
@@ -38,6 +40,7 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
     worst[exact?0:1]=Math.max(worst[exact?0:1],e);if(e>tol){bad++;console.log('  ',it,g.key,g.v,ref[g.key])}}}
  ok(bad===0,`${n} option values match brute force (${Object.entries(kinds).map(([k,v])=>v+' '+k).join(', ')}); largest gap exact ${worst[0].toExponential(1)}, with Joker credit / win leaf ${worst[1].toExponential(1)}`);
  ok(tdBad===0,'trading any dead card is worth the same, so one stands for all');}
+if(SH){console.log(failed?'check(s) failed':'shard ok');process.exit(failed?1:0)}
 // 3. Trading rules
 {const b=[1,1,1,0,0,0,1,0,1,0,0,1,0],h0=Z(),h1=Z();h0[0]=1;h0[3]=1;h0[4]=1;h0[13]=1;h1[5]=2;h1[7]=2;
  const mk=x=>({b,h:[h0,h1],sc:[3,3],pd:[0,0],dk:E.deckFrom(b,h0,h1),dn:Infinity,passes:0,tl:[Infinity,Infinity],...x});
@@ -57,7 +60,8 @@ function randState(filledMin,o){const b=Array(13).fill(0);const filled=filledMin
   ok(ty({},{})==='all,trade'&&ty({},{tradeDepth:0})==='all,trade','with no play and a trade possible, "end turn" is not offered (trading is, whatever the trade look-ahead)');
   const el0=Z();el0[1]=1;
   const cases=[['0 points',{sc:[0,3]}],['every card drawn this turn',{el:Z()}],['no trades left',{tl:[0,Infinity]}],['deck empty',{dn:0}]];
-  ok(cases.every(([,x])=>ty(x,{}).split(',').includes('end'))&&ty({el:el0},{})==='all,trade','"end turn" is offered once no trade is possible: '+cases.map(c=>c[0]).join(', '));
+  ok(cases.every(([n,x])=>ty(x,{})===(n==='deck empty'?'end':'all')&&ty(x,{allCost:9})==='end')&&ty({el:el0},{})==='all,trade',
+     'no single trade possible ('+cases.map(c=>c[0]).join(', ')+'): Trade All is left, and "end turn" only when that is not possible either');
   ok([{},{sc:[0,3]},{el:Z()},{dn:0},{pd:[0,1]},{pd:[0,1],dn:1}].every(x=>keys(x,{})===E.rootOptions(st(x),1,baseOpt).map(r=>r.key).sort().join(',')),
      'the option list the page asks for first matches the options valued, also before the House\'s owed draw');}
  {let neg=0;const chk=(st,p)=>{if(st.sc[p]<0)neg++};

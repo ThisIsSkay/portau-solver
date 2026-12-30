@@ -15,7 +15,7 @@ async function run(rate,fps){const p=await b.newPage({viewport:{width:1280,heigh
     const x=c.getContext('2d');let n=0;const draw=()=>{x.drawImage(img,0,0);x.fillStyle=`rgba(255,255,255,${(n++%4)*0.005})`;x.fillRect(0,0,c.width,c.height)};draw();
     setInterval(draw,1000/fps);navigator.mediaDevices.getDisplayMedia=async()=>c.captureStream(fps)},[src,fps]);
   await p.click('#scLive');await p.waitForTimeout(5000);
-  const o=await p.evaluate(()=>({hz:parseFloat(document.getElementById('scHz').textContent.replace(/[^0-9.]/g,'')),h:JSON.parse(localStorage.getItem('portau_state_v1')).h[0],kept:localStorage.getItem('portau_scanrate')}));
+  const o=await p.evaluate(()=>({hz:parseFloat(document.getElementById('scHz').textContent.replace(/[^0-9.]/g,'')),h:JSON.parse(localStorage.getItem('portau_state_v1')).h[0],kept:localStorage.getItem('portau_scanrate2')}));
   await p.click('#scStop');await p.close();return o}
 for(const [rate,want] of [[500,2],[200,5],[100,10],[50,20]]){const o=await run(rate,30);
   ok(o.hz>=want*0.7&&o.hz<=want*1.15&&o.h.length===4&&o.kept===String(rate),`${want} scans/s chosen: ${o.hz}/s made, hand read ${JSON.stringify(o.h)}`)}
